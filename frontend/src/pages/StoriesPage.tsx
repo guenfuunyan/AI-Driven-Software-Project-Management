@@ -11,10 +11,13 @@ import {
   createTask,
   createRisk,
   getSprints,
+  executeAgentAction,
+  rollbackAgentAction,
 } from '../api/client';
 import type { Project, UserStory, Sprint } from '../api/client';
 import { useAuthStore } from '../store/auth';
 import { getPageAccess, getReadOnlyNotice } from '../utils/roleAccess';
+import { AgentTraceView } from '../components/AgentTraceView';
 
 const STATUS_LABELS: Record<string, string> = {
   backlog: 'Backlog',
@@ -73,12 +76,14 @@ export default function StoriesPage() {
   const [showAnalysisModal, setShowAnalysisModal] = useState(false);
   const [activeAnalysisStory, setActiveAnalysisStory] = useState<UserStory | null>(null);
   const [activeAnalysisData, setActiveAnalysisData] = useState<any>(null);
+  const [analysisModalTab, setAnalysisModalTab] = useState<'result' | 'trace'>('result');
 
   // Detailed Estimate Modal States
   const [showEstimateModal, setShowEstimateModal] = useState(false);
   const [activeEstimateStory, setActiveEstimateStory] = useState<UserStory | null>(null);
   const [activeEstimateData, setActiveEstimateData] = useState<any>(null);
   const [selectedSP, setSelectedSP] = useState<number>(3);
+  const [estimateModalTab, setEstimateModalTab] = useState<'result' | 'trace'>('result');
 
   // Human-AI Task Breakdown Modal
   const [showBreakdownModal, setShowBreakdownModal] = useState(false);
@@ -86,6 +91,9 @@ export default function StoriesPage() {
   const [breakdownTasks, setBreakdownTasks] = useState<any[]>([]);
   const [breakdownSprintId, setBreakdownSprintId] = useState<number | null>(null);
   const [importingTasks, setImportingTasks] = useState(false);
+  const [activeBreakdownEnvelope, setActiveBreakdownEnvelope] = useState<any>(null);
+  const [breakdownModalTab, setBreakdownModalTab] = useState<'result' | 'trace'>('result');
+  const [isExecutingAgentAction, setIsExecutingAgentAction] = useState(false);
 
   useEffect(() => {
     getProjects(token).then((ps) => {
@@ -243,6 +251,7 @@ export default function StoriesPage() {
   const handleAnalyze = async (story: UserStory) => {
     setAiLoadingStoryId(story.id);
     setAiActionType('analyze');
+    setAnalysisModalTab('result');
     try {
       const text = `${story.title}. ${story.description || ''}. Tiêu chí: ${story.acceptance_criteria || ''}`;
       const result = await aiAnalyze(token, text, projectId ?? undefined);
@@ -267,6 +276,7 @@ export default function StoriesPage() {
   const handleEstimate = async (story: UserStory) => {
     setAiLoadingStoryId(story.id);
     setAiActionType('estimate');
+    setEstimateModalTab('result');
     try {
       const text = `${story.title}. ${story.description || ''}. Tiêu chí: ${story.acceptance_criteria || ''}`;
       const result = await aiStoryPoint(token, text, projectId ?? undefined);
@@ -296,10 +306,12 @@ export default function StoriesPage() {
     setAiActionType('breakdown');
     setActiveBreakdownStory(story);
     setBreakdownSprintId(story.sprint_id || null);
+    setBreakdownModalTab('result');
     const text = `${story.title}. ${story.description || ''}`;
     try {
       const result = await aiBreakdown(token, text, projectId ?? undefined);
       setBreakdown((prev) => ({ ...prev, [story.id]: result }));
+      setActiveBreakdownEnvelope(result);
 
       const rawTasks = result.tasks || result.breakdown?.tasks || [];
       const tasks = rawTasks.map((t: any, idx: number) => {
@@ -330,6 +342,50 @@ export default function StoriesPage() {
     } finally {
       setAiLoadingStoryId(null);
       setAiActionType(null);
+    }
+  };
+
+  const handleExecuteAgentAction = async (actionId: number) => {
+    setIsExecutingAgentAction(true);
+    try {
+      await executeAgentAction(token, actionId, `Phê duyệt qua Stories Page bởi ${user?.full_name || 'PM'}`);
+      setNotification({
+        type: 'success',
+        title: 'Thành công (HITL)',
+        message: 'Đã phê duyệt và thực thi hành động tự chủ của Agent vào CSDL!',
+      });
+      loadStories();
+    } catch (err: any) {
+      console.error(err);
+      setNotification({
+        type: 'error',
+        title: 'Lỗi thực thi Action',
+        message: err?.response?.data?.detail || 'Không thể thực thi hành động của Agent.',
+      });
+    } finally {
+      setIsExecutingAgentAction(false);
+    }
+  };
+
+  const handleRollbackAgentAction = async (actionId: number) => {
+    setIsExecutingAgentAction(true);
+    try {
+      await rollbackAgentAction(token, actionId);
+      setNotification({
+        type: 'info',
+        title: 'Đã hoàn tác (Rollback)',
+        message: 'Đã khôi phục dữ liệu ban đầu từ Snapshot của Agent.',
+      });
+      loadStories();
+    } catch (err: any) {
+      console.error(err);
+      setNotification({
+        type: 'error',
+        title: 'Lỗi hoàn tác',
+        message: err?.response?.data?.detail || 'Không thể hoàn tác hành động.',
+      });
+    } finally {
+      setIsExecutingAgentAction(false);
     }
   };
 
@@ -686,7 +742,7 @@ export default function StoriesPage() {
       {/* DETAILED REQUIREMENT ANALYSIS MODAL */}
       {showAnalysisModal && activeAnalysisStory && activeAnalysisData && (
         <div style={{ position: 'fixed', zIndex: 200, top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '1.5rem' }}>
-          <div className="card" style={{ width: '100%', maxWidth: '750px', background: 'var(--surface)', border: '1px solid var(--ai)', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+          <div className="card" style={{ width: '100%', maxWidth: '780px', background: 'var(--surface)', border: '1px solid var(--ai)', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
               <div>
                 <span className="badge ai" style={{ marginBottom: '0.25rem' }}>AI Requirement Agent</span>
@@ -698,22 +754,51 @@ export default function StoriesPage() {
               <button className="btn secondary" onClick={() => setShowAnalysisModal(false)}>✕</button>
             </div>
 
-            {/* Analysis Summary */}
-            <div style={{ background: 'rgba(168, 85, 247, 0.08)', border: '1px solid rgba(168, 85, 247, 0.25)', borderRadius: '8px', padding: '1rem' }}>
-              <h4 style={{ margin: '0 0 0.5rem', color: '#c084fc' }}>📌 Tóm tắt Khả thi & Phạm vi (Executive Summary)</h4>
-              <p style={{ margin: 0, color: 'var(--text-primary)', lineHeight: 1.5 }}>
-                {activeAnalysisData?.analysis?.summary || activeAnalysisData?.summary || JSON.stringify(activeAnalysisData)}
-              </p>
+            {/* Modal Tabs Toggle */}
+            <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>
+              <button
+                className={`btn ${analysisModalTab === 'result' ? 'primary' : 'secondary'}`}
+                style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+                onClick={() => setAnalysisModalTab('result')}
+              >
+                📊 Kết quả Phân tích
+              </button>
+              <button
+                className={`btn ${analysisModalTab === 'trace' ? 'primary' : 'secondary'}`}
+                style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+                onClick={() => setAnalysisModalTab('trace')}
+              >
+                🧠 Nhật ký Tư duy Agent (ReAct)
+              </button>
             </div>
 
-            {/* Technical Scope & Considerations */}
-            {activeAnalysisData?.analysis?.technical_notes && (
-              <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '8px', padding: '1rem' }}>
-                <h4 style={{ margin: '0 0 0.5rem', color: '#60a5fa' }}>⚙️ Yếu tố Kỹ thuật & Dependencies</h4>
-                <p style={{ margin: 0, color: 'var(--text-primary)', lineHeight: 1.5 }}>
-                  {activeAnalysisData.analysis.technical_notes}
-                </p>
-              </div>
+            {analysisModalTab === 'trace' ? (
+              <AgentTraceView
+                envelope={activeAnalysisData}
+                onExecuteAction={handleExecuteAgentAction}
+                onRollbackAction={handleRollbackAgentAction}
+                isExecutingAction={isExecutingAgentAction}
+              />
+            ) : (
+              <>
+                {/* Analysis Summary */}
+                <div style={{ background: 'rgba(168, 85, 247, 0.08)', border: '1px solid rgba(168, 85, 247, 0.25)', borderRadius: '8px', padding: '1rem' }}>
+                  <h4 style={{ margin: '0 0 0.5rem', color: '#c084fc' }}>📌 Tóm tắt Khả thi & Phạm vi (Executive Summary)</h4>
+                  <p style={{ margin: 0, color: 'var(--text-primary)', lineHeight: 1.5 }}>
+                    {activeAnalysisData?.analysis?.summary || activeAnalysisData?.summary || JSON.stringify(activeAnalysisData)}
+                  </p>
+                </div>
+
+                {/* Technical Scope & Considerations */}
+                {activeAnalysisData?.analysis?.technical_notes && (
+                  <div style={{ background: 'var(--bg-secondary)', border: '1px solid var(--border)', borderRadius: '8px', padding: '1rem' }}>
+                    <h4 style={{ margin: '0 0 0.5rem', color: '#60a5fa' }}>⚙️ Yếu tố Kỹ thuật & Dependencies</h4>
+                    <p style={{ margin: 0, color: 'var(--text-primary)', lineHeight: 1.5 }}>
+                      {activeAnalysisData.analysis.technical_notes}
+                    </p>
+                  </div>
+                )}
+              </>
             )}
 
             {/* Direct Actions from Analysis Modal */}
@@ -760,7 +845,7 @@ export default function StoriesPage() {
       {/* DETAILED STORY POINT ESTIMATION MODAL */}
       {showEstimateModal && activeEstimateStory && activeEstimateData && (
         <div style={{ position: 'fixed', zIndex: 200, top: 0, left: 0, right: 0, bottom: 0, background: 'rgba(0,0,0,0.75)', display: 'flex', justifyContent: 'center', alignItems: 'center', padding: '1.5rem' }}>
-          <div className="card" style={{ width: '100%', maxWidth: '650px', background: 'var(--surface)', border: '1px solid #22c55e', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+          <div className="card" style={{ width: '100%', maxWidth: '680px', background: 'var(--surface)', border: '1px solid #22c55e', maxHeight: '90vh', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', borderBottom: '1px solid var(--border)', paddingBottom: '1rem' }}>
               <div>
                 <span className="badge" style={{ background: '#22c55e', color: 'white', marginBottom: '0.25rem' }}>AI Planning Agent</span>
@@ -772,50 +857,79 @@ export default function StoriesPage() {
               <button className="btn secondary" onClick={() => setShowEstimateModal(false)}>✕</button>
             </div>
 
-            {/* SP Recommendation Card */}
-            <div style={{ background: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.3)', borderRadius: '12px', padding: '1.25rem', textAlign: 'center' }}>
-              <div style={{ fontSize: '0.85rem', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>
-                Đề xuất Story Points từ AI
-              </div>
-              <div style={{ fontSize: '3rem', fontWeight: 900, color: '#22c55e', margin: '0.25rem 0' }}>
-                {activeEstimateData.story_points || 3} SP
-              </div>
-              <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-primary)', lineHeight: 1.5 }}>
-                {activeEstimateData.rationale || 'Ước lượng dựa trên phạm vi mô tả, độ phức tạp kỹ thuật và tích hợp hệ thống.'}
-              </p>
+            {/* Modal Tabs Toggle */}
+            <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>
+              <button
+                className={`btn ${estimateModalTab === 'result' ? 'primary' : 'secondary'}`}
+                style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+                onClick={() => setEstimateModalTab('result')}
+              >
+                🎯 Điểm Story Points
+              </button>
+              <button
+                className={`btn ${estimateModalTab === 'trace' ? 'primary' : 'secondary'}`}
+                style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+                onClick={() => setEstimateModalTab('trace')}
+              >
+                🧠 Nhật ký Tư duy Agent (ReAct)
+              </button>
             </div>
 
-            {/* Interactive Fibonacci Selection */}
-            <div>
-              <label className="label" style={{ marginBottom: '0.5rem', display: 'block' }}>
-                Chọn điểm Story Points (Thang Fibonacci):
-              </label>
-              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
-                {[1, 2, 3, 5, 8, 13, 21].map((point) => (
-                  <button
-                    key={point}
-                    type="button"
-                    className="btn"
-                    style={{
-                      flex: 1,
-                      minWidth: '50px',
-                      padding: '0.6rem 0',
-                      fontSize: '1rem',
-                      fontWeight: 700,
-                      background: selectedSP === point ? '#22c55e' : 'var(--bg-secondary)',
-                      color: selectedSP === point ? 'white' : 'var(--text-primary)',
-                      border: selectedSP === point ? '1px solid #22c55e' : '1px solid var(--border)',
-                      borderRadius: '8px',
-                      cursor: 'pointer',
-                      transition: 'all 0.2s',
-                    }}
-                    onClick={() => setSelectedSP(point)}
-                  >
-                    {point} SP
-                  </button>
-                ))}
-              </div>
-            </div>
+            {estimateModalTab === 'trace' ? (
+              <AgentTraceView
+                envelope={activeEstimateData}
+                onExecuteAction={handleExecuteAgentAction}
+                onRollbackAction={handleRollbackAgentAction}
+                isExecutingAction={isExecutingAgentAction}
+              />
+            ) : (
+              <>
+                {/* SP Recommendation Card */}
+                <div style={{ background: 'rgba(34, 197, 94, 0.1)', border: '1px solid rgba(34, 197, 94, 0.3)', borderRadius: '12px', padding: '1.25rem', textAlign: 'center' }}>
+                  <div style={{ fontSize: '0.85rem', color: 'var(--muted)', textTransform: 'uppercase', fontWeight: 600 }}>
+                    Đề xuất Story Points từ AI
+                  </div>
+                  <div style={{ fontSize: '3rem', fontWeight: 900, color: '#22c55e', margin: '0.25rem 0' }}>
+                    {activeEstimateData.story_points || 3} SP
+                  </div>
+                  <p style={{ margin: 0, fontSize: '0.9rem', color: 'var(--text-primary)', lineHeight: 1.5 }}>
+                    {activeEstimateData.rationale || 'Ước lượng dựa trên phạm vi mô tả, độ phức tạp kỹ thuật và tích hợp hệ thống.'}
+                  </p>
+                </div>
+
+                {/* Interactive Fibonacci Selection */}
+                <div>
+                  <label className="label" style={{ marginBottom: '0.5rem', display: 'block' }}>
+                    Chọn điểm Story Points (Thang Fibonacci):
+                  </label>
+                  <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    {[1, 2, 3, 5, 8, 13, 21].map((point) => (
+                      <button
+                        key={point}
+                        type="button"
+                        className="btn"
+                        style={{
+                          flex: 1,
+                          minWidth: '50px',
+                          padding: '0.6rem 0',
+                          fontSize: '1rem',
+                          fontWeight: 700,
+                          background: selectedSP === point ? '#22c55e' : 'var(--bg-secondary)',
+                          color: selectedSP === point ? 'white' : 'var(--text-primary)',
+                          border: selectedSP === point ? '1px solid #22c55e' : '1px solid var(--border)',
+                          borderRadius: '8px',
+                          cursor: 'pointer',
+                          transition: 'all 0.2s',
+                        }}
+                        onClick={() => setSelectedSP(point)}
+                      >
+                        {point} SP
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </>
+            )}
 
             {/* Actions */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: '1rem', gap: '0.5rem' }}>
@@ -859,86 +973,115 @@ export default function StoriesPage() {
               <button className="btn secondary" onClick={() => setShowBreakdownModal(false)}>✕</button>
             </div>
 
-            <div style={{ background: 'rgba(168, 85, 247, 0.1)', border: '1px solid rgba(168, 85, 247, 0.3)', borderRadius: 'var(--radius)', padding: '0.75rem 1rem', fontSize: '0.85rem' }}>
-              <strong>Tiêu chí lựa chọn cơ chế hợp tác DevOps:</strong>
-              <ul style={{ marginLeft: '1.25rem', marginTop: '0.25rem', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
-                <li>🟣 <strong>HITL (Human-in-the-Loop):</strong> Rủi ro &ge; 0.60 HOẶC Tự động &lt; 0.40 HOẶC Chi phí &ge; $1.00</li>
-                <li>🔵 <strong>HOTL (Human-on-the-Loop):</strong> Mặc định (Con người giám sát)</li>
-                <li>🟢 <strong>HOOL (Human-out-of-Loop):</strong> Rủi ro &lt; 0.30 VÀ Tự động &ge; 0.70 VÀ Chi phí &lt; $0.50</li>
-              </ul>
+            {/* Modal Tabs Toggle */}
+            <div style={{ display: 'flex', gap: '0.5rem', borderBottom: '1px solid var(--border)', paddingBottom: '0.5rem' }}>
+              <button
+                className={`btn ${breakdownModalTab === 'result' ? 'primary' : 'secondary'}`}
+                style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+                onClick={() => setBreakdownModalTab('result')}
+              >
+                📋 Danh sách Subtasks ({breakdownTasks.length})
+              </button>
+              <button
+                className={`btn ${breakdownModalTab === 'trace' ? 'primary' : 'secondary'}`}
+                style={{ fontSize: '0.8rem', padding: '0.35rem 0.75rem' }}
+                onClick={() => setBreakdownModalTab('trace')}
+              >
+                🧠 Nhật ký Tư duy Agent (ReAct)
+              </button>
             </div>
 
-            {/* Sprint destination selection */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', background: 'var(--bg-secondary)', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid var(--border)' }}>
-              <strong style={{ fontSize: '0.85rem' }}>🎯 Nhập các task này vào Sprint nào?</strong>
-              <select className="input" style={{ maxWidth: 220 }} value={breakdownSprintId ?? ''} onChange={(e) => setBreakdownSprintId(e.target.value ? Number(e.target.value) : null)}>
-                <option value="">-- Không phân Sprint (Backlog) --</option>
-                {sprints.map((sp) => <option key={sp.id} value={sp.id}>{sp.name}</option>)}
-              </select>
-            </div>
+            {breakdownModalTab === 'trace' ? (
+              <AgentTraceView
+                envelope={activeBreakdownEnvelope}
+                onExecuteAction={handleExecuteAgentAction}
+                onRollbackAction={handleRollbackAgentAction}
+                isExecutingAction={isExecutingAgentAction}
+              />
+            ) : (
+              <>
+                <div style={{ background: 'rgba(168, 85, 247, 0.1)', border: '1px solid rgba(168, 85, 247, 0.3)', borderRadius: 'var(--radius)', padding: '0.75rem 1rem', fontSize: '0.85rem' }}>
+                  <strong>Tiêu chí lựa chọn cơ chế hợp tác DevOps:</strong>
+                  <ul style={{ marginLeft: '1.25rem', marginTop: '0.25rem', display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '0.5rem' }}>
+                    <li>🟣 <strong>HITL (Human-in-the-Loop):</strong> Rủi ro &ge; 0.60 HOẶC Tự động &lt; 0.40 HOẶC Chi phí &ge; $1.00</li>
+                    <li>🔵 <strong>HOTL (Human-on-the-Loop):</strong> Mặc định (Con người giám sát)</li>
+                    <li>🟢 <strong>HOOL (Human-out-of-Loop):</strong> Rủi ro &lt; 0.30 VÀ Tự động &ge; 0.70 VÀ Chi phí &lt; $0.50</li>
+                  </ul>
+                </div>
 
-            <div style={{ overflowX: 'auto', flex: 1 }}>
-              <table style={{ minWidth: '850px' }}>
-                <thead>
-                  <tr>
-                    <th style={{ width: '40px', color: 'var(--text-primary)' }}>Chọn</th>
-                    <th style={{ width: '220px', color: 'var(--text-primary)' }}>Chi tiết công việc</th>
-                    <th style={{ width: '160px', color: 'var(--text-primary)' }}>Mức độ tự động</th>
-                    <th style={{ width: '160px', color: 'var(--text-primary)' }}>Mức độ rủi ro</th>
-                    <th style={{ width: '130px', color: 'var(--text-primary)' }}>Chi phí ước lượng ($)</th>
-                    <th style={{ width: '120px', color: 'var(--text-primary)' }}>Cơ chế đề xuất</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {breakdownTasks.map((t) => (
-                    <tr key={t.id} style={{ opacity: t.selected ? 1 : 0.5, transition: 'opacity 0.2s' }}>
-                      <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
-                        <input type="checkbox" checked={t.selected} onChange={(e) => handleTaskFieldChange(t.id, 'selected', e.target.checked)} style={{ width: '18px', height: '18px', cursor: 'pointer' }} />
-                      </td>
-                      <td>
-                        <input className="input" value={t.title} onChange={(e) => handleTaskFieldChange(t.id, 'title', e.target.value)} style={{ fontSize: '0.85rem', padding: '0.4rem', marginBottom: '0.25rem', color: 'var(--text-primary)', background: 'var(--bg-secondary)' }} placeholder="Tiêu đề công việc" />
-                        <textarea className="input" value={t.description} onChange={(e) => handleTaskFieldChange(t.id, 'description', e.target.value)} style={{ fontSize: '0.75rem', padding: '0.4rem', height: '45px', resize: 'none', color: 'var(--text-primary)', background: 'var(--bg-secondary)' }} placeholder="Mô tả công việc" />
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                          <input type="range" min="0.0" max="1.0" step="0.05" value={t.automation_level} onChange={(e) => handleTaskFieldChange(t.id, 'automation_level', parseFloat(e.target.value))} style={{ width: '100%', accentColor: 'var(--primary)' }} />
-                          <span style={{ fontSize: '0.75rem', textAlign: 'center', color: t.automation_level >= 0.7 ? 'var(--success)' : t.automation_level < 0.4 ? 'var(--danger)' : 'var(--warning)' }}>
-                            {t.automation_level >= 0.7 ? 'Cao (High)' : t.automation_level < 0.4 ? 'Thấp (Low)' : 'Trung bình'} ({t.automation_level})
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                          <input type="range" min="0.0" max="1.0" step="0.05" value={t.risk_level} onChange={(e) => handleTaskFieldChange(t.id, 'risk_level', parseFloat(e.target.value))} style={{ width: '100%', accentColor: 'var(--danger)' }} />
-                          <span style={{ fontSize: '0.75rem', textAlign: 'center', color: t.risk_level >= 0.6 ? 'var(--danger)' : t.risk_level < 0.3 ? 'var(--success)' : 'var(--warning)' }}>
-                            {t.risk_level >= 0.6 ? 'Cao (High)' : t.risk_level < 0.3 ? 'Thấp (Low)' : 'Trung bình'} ({t.risk_level})
-                          </span>
-                        </div>
-                      </td>
-                      <td>
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
-                          <input type="number" min="0.0" max="5.0" step="0.05" className="input" value={t.ai_cost_estimate} onChange={(e) => handleTaskFieldChange(t.id, 'ai_cost_estimate', parseFloat(e.target.value) || 0.0)} style={{ fontSize: '0.8rem', padding: '0.25rem 0.4rem', textAlign: 'center', color: 'var(--text-primary)', background: 'var(--bg-secondary)' }} />
-                          <span style={{ fontSize: '0.75rem', textAlign: 'center', color: t.ai_cost_estimate >= 1.0 ? 'var(--danger)' : 'var(--muted)' }}>
-                            ~{Math.round(t.ai_cost_estimate * 500000).toLocaleString()} tokens
-                          </span>
-                        </div>
-                      </td>
-                      <td style={{ verticalAlign: 'middle', textAlign: 'center' }}>
-                        {t.collaboration_mode === 'HITL' && (
-                          <span className="badge" style={{ background: '#a855f7', color: 'white', padding: '0.4rem 0.6rem', width: '70px', display: 'inline-block', textAlign: 'center' }}>HITL</span>
-                        )}
-                        {t.collaboration_mode === 'HOTL' && (
-                          <span className="badge" style={{ background: '#3b82f6', color: 'white', padding: '0.4rem 0.6rem', width: '70px', display: 'inline-block', textAlign: 'center' }}>HOTL</span>
-                        )}
-                        {t.collaboration_mode === 'HOOL' && (
-                          <span className="badge" style={{ background: '#22c55e', color: 'white', padding: '0.4rem 0.6rem', width: '70px', display: 'inline-block', textAlign: 'center' }}>HOOL</span>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                {/* Sprint destination selection */}
+                <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', background: 'var(--bg-secondary)', padding: '0.75rem 1rem', borderRadius: '8px', border: '1px solid var(--border)' }}>
+                  <strong style={{ fontSize: '0.85rem' }}>🎯 Nhập các task này vào Sprint nào?</strong>
+                  <select className="input" style={{ maxWidth: 220 }} value={breakdownSprintId ?? ''} onChange={(e) => setBreakdownSprintId(e.target.value ? Number(e.target.value) : null)}>
+                    <option value="">-- Không phân Sprint (Backlog) --</option>
+                    {sprints.map((sp) => <option key={sp.id} value={sp.id}>{sp.name}</option>)}
+                  </select>
+                </div>
+
+                <div style={{ overflowX: 'auto', flex: 1 }}>
+                  <table style={{ minWidth: '850px' }}>
+                    <thead>
+                      <tr>
+                        <th style={{ width: '40px', color: 'var(--text-primary)' }}>Chọn</th>
+                        <th style={{ width: '220px', color: 'var(--text-primary)' }}>Chi tiết công việc</th>
+                        <th style={{ width: '160px', color: 'var(--text-primary)' }}>Mức độ tự động</th>
+                        <th style={{ width: '160px', color: 'var(--text-primary)' }}>Mức độ rủi ro</th>
+                        <th style={{ width: '130px', color: 'var(--text-primary)' }}>Chi phí ước lượng ($)</th>
+                        <th style={{ width: '120px', color: 'var(--text-primary)' }}>Cơ chế đề xuất</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {breakdownTasks.map((t) => (
+                        <tr key={t.id} style={{ opacity: t.selected ? 1 : 0.5, transition: 'opacity 0.2s' }}>
+                          <td style={{ textAlign: 'center', verticalAlign: 'middle' }}>
+                            <input type="checkbox" checked={t.selected} onChange={(e) => handleTaskFieldChange(t.id, 'selected', e.target.checked)} style={{ width: '18px', height: '18px', cursor: 'pointer' }} />
+                          </td>
+                          <td>
+                            <input className="input" value={t.title} onChange={(e) => handleTaskFieldChange(t.id, 'title', e.target.value)} style={{ fontSize: '0.85rem', padding: '0.4rem', marginBottom: '0.25rem', color: 'var(--text-primary)', background: 'var(--bg-secondary)' }} placeholder="Tiêu đề công việc" />
+                            <textarea className="input" value={t.description} onChange={(e) => handleTaskFieldChange(t.id, 'description', e.target.value)} style={{ fontSize: '0.75rem', padding: '0.4rem', height: '45px', resize: 'none', color: 'var(--text-primary)', background: 'var(--bg-secondary)' }} placeholder="Mô tả công việc" />
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                              <input type="range" min="0.0" max="1.0" step="0.05" value={t.automation_level} onChange={(e) => handleTaskFieldChange(t.id, 'automation_level', parseFloat(e.target.value))} style={{ width: '100%', accentColor: 'var(--primary)' }} />
+                              <span style={{ fontSize: '0.75rem', textAlign: 'center', color: t.automation_level >= 0.7 ? 'var(--success)' : t.automation_level < 0.4 ? 'var(--danger)' : 'var(--warning)' }}>
+                                {t.automation_level >= 0.7 ? 'Cao (High)' : t.automation_level < 0.4 ? 'Thấp (Low)' : 'Trung bình'} ({t.automation_level})
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                              <input type="range" min="0.0" max="1.0" step="0.05" value={t.risk_level} onChange={(e) => handleTaskFieldChange(t.id, 'risk_level', parseFloat(e.target.value))} style={{ width: '100%', accentColor: 'var(--danger)' }} />
+                              <span style={{ fontSize: '0.75rem', textAlign: 'center', color: t.risk_level >= 0.6 ? 'var(--danger)' : t.risk_level < 0.3 ? 'var(--success)' : 'var(--warning)' }}>
+                                {t.risk_level >= 0.6 ? 'Cao (High)' : t.risk_level < 0.3 ? 'Thấp (Low)' : 'Trung bình'} ({t.risk_level})
+                              </span>
+                            </div>
+                          </td>
+                          <td>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.25rem' }}>
+                              <input type="number" min="0.0" max="5.0" step="0.05" className="input" value={t.ai_cost_estimate} onChange={(e) => handleTaskFieldChange(t.id, 'ai_cost_estimate', parseFloat(e.target.value) || 0.0)} style={{ fontSize: '0.8rem', padding: '0.25rem 0.4rem', textAlign: 'center', color: 'var(--text-primary)', background: 'var(--bg-secondary)' }} />
+                              <span style={{ fontSize: '0.75rem', textAlign: 'center', color: t.ai_cost_estimate >= 1.0 ? 'var(--danger)' : 'var(--muted)' }}>
+                                ~{Math.round(t.ai_cost_estimate * 500000).toLocaleString()} tokens
+                              </span>
+                            </div>
+                          </td>
+                          <td style={{ verticalAlign: 'middle', textAlign: 'center' }}>
+                            {t.collaboration_mode === 'HITL' && (
+                              <span className="badge" style={{ background: '#a855f7', color: 'white', padding: '0.4rem 0.6rem', width: '70px', display: 'inline-block', textAlign: 'center' }}>HITL</span>
+                            )}
+                            {t.collaboration_mode === 'HOTL' && (
+                              <span className="badge" style={{ background: '#3b82f6', color: 'white', padding: '0.4rem 0.6rem', width: '70px', display: 'inline-block', textAlign: 'center' }}>HOTL</span>
+                            )}
+                            {t.collaboration_mode === 'HOOL' && (
+                              <span className="badge" style={{ background: '#22c55e', color: 'white', padding: '0.4rem 0.6rem', width: '70px', display: 'inline-block', textAlign: 'center' }}>HOOL</span>
+                            )}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </>
+            )}
 
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderTop: '1px solid var(--border)', paddingTop: '1rem', marginTop: '0.5rem' }}>
               <div style={{ fontSize: '0.9rem', color: 'var(--muted)' }}>
