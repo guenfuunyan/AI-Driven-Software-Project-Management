@@ -19,6 +19,13 @@ import {
   AgentEnvelope,
 } from '../api/client';
 import { useAuthStore } from '../store/auth';
+import AgentConversationView from '../components/AgentConversationView';
+import {
+  AgentMessage,
+  PipelineRunResponse,
+  runA2APipeline,
+  streamSSEPost,
+} from '../api/localAi';
 import {
   Brain,
   Scale,
@@ -67,6 +74,9 @@ export default function AIPage() {
   // Deliberation Execution & Results
   const [deliberating, setDeliberating] = useState(false);
   const [deliberationResult, setDeliberationResult] = useState<DeliberationResponse | null>(null);
+  const [liveMessages, setLiveMessages] = useState<AgentMessage[]>([]);
+  const [pipelineRunning, setPipelineRunning] = useState(false);
+  const [pipelineResult, setPipelineResult] = useState<PipelineRunResponse | null>(null);
   const [resolvingHitl, setResolvingHitl] = useState(false);
   const [selectedHitlOption, setSelectedHitlOption] = useState<string>('opt_balanced_phased');
 
@@ -122,21 +132,51 @@ export default function AIPage() {
     }
 
     setDeliberating(true);
+    setLiveMessages([]);
+    setDeliberationResult(null);
     try {
-      const res = await aiDeliberate(token, {
-        user_story: userStory,
-        acceptance_criteria: acceptanceCriteria,
-        project_id: selectedProjectId,
-      });
-      setDeliberationResult(res);
-      if (res.hitl_options.length > 0) {
-        setSelectedHitlOption(res.hitl_options[0].option_id);
+      let finalRes: DeliberationResponse | null = null;
+      try {
+        await streamSSEPost(
+          '/ai/deliberate/stream',
+          token,
+          {
+            user_story: userStory,
+            acceptance_criteria: acceptanceCriteria,
+            project_id: selectedProjectId,
+            rounds: 2,
+          },
+          (eventName, data) => {
+            if (eventName === 'message') {
+              setLiveMessages((prev) => [...prev, data as AgentMessage]);
+            } else if (eventName === 'final') {
+              finalRes = data as DeliberationResponse;
+            }
+          }
+        );
+      } catch {
+        // Fallback to standard JSON endpoint if SSE is interrupted
+        finalRes = await aiDeliberate(token, {
+          user_story: userStory,
+          acceptance_criteria: acceptanceCriteria,
+          project_id: selectedProjectId,
+          rounds: 2,
+        });
       }
-      setNotification({
-        type: 'success',
-        title: 'Phiên Thảo luận Đa Agent Hoàn tất',
-        message: `3 Agent đã hoàn thành tư duy độc lập. Phát hiện mức độ mâu thuẫn: ${res.conflict_level} (${Math.round(res.conflict_severity * 100)}%).`,
-      });
+      if (finalRes) {
+        setDeliberationResult(finalRes);
+        if (finalRes.messages?.length) {
+          setLiveMessages(finalRes.messages as AgentMessage[]);
+        }
+        if (finalRes.hitl_options.length > 0) {
+          setSelectedHitlOption(finalRes.hitl_options[0].option_id);
+        }
+        setNotification({
+          type: 'success',
+          title: 'Phiên Thảo luận Đa Agent Hoàn tất (2 vòng A2A)',
+          message: `3 Agent đã trao đổi & phản biện chéo. Mức độ mâu thuẫn: ${finalRes.conflict_level} (${Math.round(finalRes.conflict_severity * 100)}%).`,
+        });
+      }
       loadHistory();
       getAIJobs(token).then(setJobs).catch(() => {});
     } catch (err) {
@@ -148,6 +188,40 @@ export default function AIPage() {
       });
     } finally {
       setDeliberating(false);
+    }
+  };
+
+  const handleRunPipeline = async () => {
+    if (!userStory.trim() || !selectedProjectId) {
+      setNotification({
+        type: 'warning',
+        title: 'Thiếu thông tin',
+        message: 'Vui lòng chọn dự án và nhập User Story trước khi chạy pipeline A2A.',
+      });
+      return;
+    }
+    setPipelineRunning(true);
+    try {
+      const res = await runA2APipeline(token, {
+        user_story: userStory,
+        project_id: selectedProjectId,
+      });
+      setPipelineResult(res);
+      setNotification({
+        type: 'success',
+        title: 'A2A Handoff Pipeline Hoàn tất',
+        message: `Đã bàn giao liên tiếp qua ${res.steps_executed.length} agent (${res.messages.length} bản tin A2A).`,
+      });
+      getAIJobs(token).then(setJobs).catch(() => {});
+    } catch (err) {
+      console.error(err);
+      setNotification({
+        type: 'error',
+        title: 'Lỗi Pipeline A2A',
+        message: 'Không thể chạy chuỗi bàn giao đa Agent.',
+      });
+    } finally {
+      setPipelineRunning(false);
     }
   };
 
@@ -494,32 +568,60 @@ export default function AIPage() {
                 </select>
               </div>
 
-              <button
-                className="btn primary"
-                style={{
-                  background: 'linear-gradient(135deg, #8b5cf6, #3b82f6)',
-                  fontWeight: 600,
-                  fontSize: '0.9rem',
-                  padding: '0.6rem 1.4rem',
-                  boxShadow: '0 4px 14px rgba(139, 92, 246, 0.35)',
-                }}
-                onClick={handleRunDeliberation}
-                disabled={deliberating}
-              >
-                {deliberating ? (
-                  <>
-                    <RefreshCw size={16} className="animate-spin" style={{ marginRight: '0.5rem' }} />
-                    Đang kích hoạt 3 Agent Độc Lập Suy Luận...
-                  </>
-                ) : (
-                  <>
-                    <Zap size={16} style={{ marginRight: '0.5rem' }} />
-                    🚀 Kích hoạt 3 Agent Độc Lập Suy Luận & Hòa Giải Mâu Thuẫn
-                  </>
-                )}
-              </button>
+              <div style={{ display: 'flex', gap: '0.6rem', flexWrap: 'wrap' }}>
+                <button
+                  className="btn secondary"
+                  style={{ fontSize: '0.86rem', padding: '0.6rem 1rem' }}
+                  onClick={handleRunPipeline}
+                  disabled={pipelineRunning}
+                >
+                  {pipelineRunning ? 'Đang bàn giao A2A...' : '🔗 Chạy Pipeline Handoff (5 Agent)'}
+                </button>
+                <button
+                  className="btn primary"
+                  style={{
+                    background: 'linear-gradient(135deg, #8b5cf6, #3b82f6)',
+                    fontWeight: 600,
+                    fontSize: '0.9rem',
+                    padding: '0.6rem 1.4rem',
+                    boxShadow: '0 4px 14px rgba(139, 92, 246, 0.35)',
+                  }}
+                  onClick={handleRunDeliberation}
+                  disabled={deliberating}
+                >
+                  {deliberating ? (
+                    <>
+                      <RefreshCw size={16} className="animate-spin" style={{ marginRight: '0.5rem' }} />
+                      Đang phản biện chéo (2 vòng A2A)...
+                    </>
+                  ) : (
+                    <>
+                      <Zap size={16} style={{ marginRight: '0.5rem' }} />
+                      🚀 Kích hoạt 3 Agent Độc Lập Suy Luận & Hòa Giải Mâu Thuẫn
+                    </>
+                  )}
+                </button>
+              </div>
             </div>
           </div>
+
+          {/* Live or completed A2A Message Bus conversation */}
+          {liveMessages.length > 0 && (
+            <AgentConversationView
+              messages={liveMessages}
+              title="Luồng Thảo luận & Phản biện A2A (2 Vòng)"
+              correlationId={deliberationResult?.correlation_id}
+            />
+          )}
+
+          {/* A2A Handoff Pipeline Output */}
+          {pipelineResult && (
+            <AgentConversationView
+              messages={pipelineResult.messages}
+              title="Kết quả Pipeline Bàn giao (requirement → planning → task → assignment → risk)"
+              correlationId={pipelineResult.correlation_id}
+            />
+          )}
 
           {/* Deliberation Execution Visual Results */}
           {deliberationResult && (

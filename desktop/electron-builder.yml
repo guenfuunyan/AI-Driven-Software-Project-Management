@@ -1,0 +1,20 @@
+appId: com.aipm.localai
+productName: AI-Driven PM Desktop
+directories:
+  output: release
+files:
+  - dist/**/*
+  - package.json
+extraResources:
+  - from: ../frontend/dist
+    to: frontend/dist
+  - from: ../ai-service/app
+    to: ai-service/app
+  - from: ../ai-service/requirements.txt
+    to: ai-service/requirements.txt
+win:
+  target:
+    - nsis
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true

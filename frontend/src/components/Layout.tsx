@@ -11,6 +11,7 @@ const navigation = [
   { to: '/risks', key: 'risks' as const, label: 'Rủi ro' },
   { to: '/forecast', key: 'forecast' as const, label: 'Dự báo' },
   { to: '/ai', key: 'ai' as const, label: 'Trợ lý AI' },
+  { to: '/local-ai', key: 'local_ai' as const, label: 'Local AI Hub' },
   { to: '/reports', key: 'reports' as const, label: 'Báo cáo' },
   { to: '/settings', key: 'settings' as const, label: 'Cài đặt' },
 ];

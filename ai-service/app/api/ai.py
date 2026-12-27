@@ -1,4 +1,7 @@
+import json
+
 from fastapi import APIRouter, Depends, HTTPException
+from fastapi.responses import StreamingResponse
 from sqlalchemy import desc
 from sqlmodel import Session, select
 
@@ -9,6 +12,7 @@ from ..models import (
     AIJob,
     AgentActionRecord,
     AgentDeliberation,
+    AgentMessage,
     AgentThought,
     DeliberationResolution,
     Task,
@@ -18,6 +22,7 @@ from ..schemas import (
     AIJobRead,
     AgentActionExecuteRequest,
     AgentActionRecordRead,
+    AgentMessageRead,
     AgentRollbackRequest,
     AnalyzeRequest,
     AssignRequest,
@@ -27,6 +32,8 @@ from ..schemas import (
     DeliberationResponse,
     DocumentationRequest,
     ForecastRequest,
+    PipelineRunRequest,
+    PipelineRunResponse,
     ResolveHITLRequest,
     ReviewRequest,
     RiskCreate,
@@ -34,7 +41,7 @@ from ..schemas import (
     StoryPointRequest,
     TaskUpdate,
 )
-from ..services import agent_runtime, ai_service, crud, orchestration_service
+from ..services import agent_bus, agent_runtime, ai_service, crud, orchestration_service
 
 router = APIRouter(prefix="/ai", tags=["ai"])
 
@@ -151,7 +158,58 @@ async def deliberate(
         acceptance_criteria=req.acceptance_criteria,
         context=req.context,
         user_id=user.id,
+        rounds=req.rounds,
     )
+
+
+@router.post("/deliberate/stream")
+async def deliberate_stream(
+    req: DeliberateRequest,
+    session: Session = Depends(get_session),
+    user=Depends(require_permission("ai:use")),
+):
+    """Streams Agent-to-Agent messages (proposal -> critique -> consensus) over SSE."""
+    async def event_gen():
+        async for ev in orchestration_service.stream_multi_agent_deliberation(
+            session=session,
+            user_story=req.user_story,
+            project_id=req.project_id,
+            sprint_id=req.sprint_id,
+            acceptance_criteria=req.acceptance_criteria,
+            context=req.context,
+            user_id=user.id,
+            rounds=req.rounds,
+        ):
+            yield f"event: {ev['event']}\ndata: {json.dumps(ev['data'], ensure_ascii=False)}\n\n"
+
+    return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+
+@router.post("/pipeline/run", response_model=PipelineRunResponse)
+async def run_pipeline(
+    req: PipelineRunRequest,
+    session: Session = Depends(get_session),
+    user=Depends(require_permission("ai:use")),
+):
+    """Executes an A2A handoff pipeline: requirement -> planning -> task -> assignment -> risk."""
+    return await agent_bus.run_handoff_pipeline(
+        session=session,
+        user_story=req.user_story,
+        project_id=req.project_id,
+        user_id=user.id,
+        steps=req.steps,
+        task_ids=req.task_ids,
+    )
+
+
+@router.get("/conversations/{correlation_id}", response_model=list[AgentMessageRead])
+def get_conversation(
+    correlation_id: str,
+    session: Session = Depends(get_session),
+    user=Depends(require_permission("ai:use")),
+):
+    """Returns ordered A2A message transcript for a debate or handoff pipeline."""
+    return agent_bus.get_conversation_messages(session, correlation_id)
 
 
 @router.post("/deliberate/{deliberation_id}/resolve-hitl")
@@ -207,10 +265,17 @@ def get_deliberation(
         select(DeliberationResolution).where(DeliberationResolution.deliberation_id == deliberation_id)
     ).all()
 
+    messages = session.exec(
+        select(AgentMessage)
+        .where(AgentMessage.deliberation_id == deliberation_id)
+        .order_by(AgentMessage.round_number, AgentMessage.id)
+    ).all()
+
     return {
         "deliberation": delib,
         "thoughts": thoughts,
         "resolutions": resolutions,
+        "messages": messages,
     }
 
 

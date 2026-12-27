@@ -321,3 +321,60 @@ class AgentActionRecord(SQLModel, table=True):
     rolled_back_at: Optional[datetime] = None
 
 
+class LLMProviderConfig(SQLModel, table=True):
+    """Configuration for local or OpenAI-compatible LLM inference providers."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    name: str = Field(unique=True, index=True)
+    provider_type: str = Field(index=True)  # "ollama", "openai_compatible", "mock"
+    base_url: str
+    api_key_env: Optional[str] = None  # Env var name only — never persist raw secrets
+    is_default: bool = Field(default=False)
+    is_enabled: bool = Field(default=True)
+    timeout_seconds: int = Field(default=120)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class AgentModelProfile(SQLModel, table=True):
+    """Maps each specialized AI agent to a local/remote model profile and install state."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    agent_type: str = Field(unique=True, index=True)
+    provider_id: Optional[int] = Field(default=None, foreign_key="llmproviderconfig.id")
+    model_name: str
+    fallback_model_name: Optional[str] = None
+    recommended_ram_gb: float = Field(default=4.0)
+    disk_size_gb: float = Field(default=2.0)
+    is_installed: bool = Field(default=False)
+    install_status: str = Field(default="not_installed")  # "not_installed", "downloading", "ready", "error"
+    download_progress: float = Field(default=0.0)
+    last_checked_at: Optional[datetime] = None
+    temperature: float = Field(default=0.2)
+    keep_alive: str = Field(default="2m")
+
+
+class RoleAgentPack(SQLModel, table=True):
+    """Defines which local AI agents each RBAC role should install."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    role_name: str = Field(index=True)  # "admin", "pm", "developer", "viewer"
+    agent_type: str = Field(index=True)
+    is_required: bool = Field(default=True)
+    priority_order: int = Field(default=1)
+    rationale: str = Field(default="")
+
+
+class AgentMessage(SQLModel, table=True):
+    """Persistent log of Agent-to-Agent (A2A) messages across debates and handoff pipelines."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    correlation_id: str = Field(index=True)
+    deliberation_id: Optional[int] = Field(default=None, foreign_key="agentdeliberation.id", index=True)
+    project_id: Optional[int] = Field(default=None, foreign_key="project.id", index=True)
+    round_number: int = Field(default=0)
+    sender_agent: str = Field(index=True)
+    receiver_agent: str = Field(index=True)  # specific agent_type or "broadcast"
+    message_type: str = Field(index=True)  # "proposal", "critique", "question", "answer", "handoff", "consensus", "error"
+    content_json: str = Field(default="{}")
+    execution_mode: str = Field(default="mock")  # "ollama", "openai_compatible", "mock", "fallback_mock"
+    model_used: str = Field(default="mock")
+    latency_ms: int = Field(default=0)
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+
+

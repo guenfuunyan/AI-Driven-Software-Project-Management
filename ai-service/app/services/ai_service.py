@@ -27,8 +27,10 @@ from .agent_runtime import (
     tool_inspect_project,
     tool_inspect_sprint_backlog,
 )
+from .llm_providers import generate_json_for_agent
 
 settings = get_settings()
+_LLM_META_BY_PROMPT_ID: dict[int, dict[str, Any]] = {}
 
 
 def _estimate_tokens(text: str) -> int:
@@ -43,6 +45,7 @@ def _record_usage(
     user_id: int | None = None,
     project_id: int | None = None,
     agent_id: int | None = None,
+    model_label: str | None = None,
 ) -> PromptHistory:
     prompt_tokens = _estimate_tokens(prompt)
     completion_tokens = _estimate_tokens(response)
@@ -55,16 +58,17 @@ def _record_usage(
         tokens_used=total,
     )
     session.add(ph)
+    resolved_model = model_label or (settings.openai_model if not settings.ai_use_mock else "mock")
     session.add(
         AIUsage(
             user_id=user_id,
             project_id=project_id,
             agent_name=agent_name,
-            model=settings.openai_model if not settings.ai_use_mock else "mock",
+            model=resolved_model,
             prompt_tokens=prompt_tokens,
             completion_tokens=completion_tokens,
             total_tokens=total,
-            cost_usd=total * 0.000002,
+            cost_usd=0.0 if resolved_model.startswith(("mock", "ollama:", "fallback_mock:")) else total * 0.000002,
         )
     )
     session.commit()
@@ -267,41 +271,60 @@ def _mock_documentation(topic: str) -> dict[str, Any]:
     }
 
 
+def _build_mock_result(agent_type: str, prompt: str, mock_context: dict[str, Any] | None = None) -> dict[str, Any]:
+    if agent_type == "assignment":
+        if mock_context:
+            return _mock_assign(mock_context.get("tasks", []), mock_context.get("members", []))
+        try:
+            data = json.loads(prompt)
+            return _mock_assign(data.get("tasks", []), data.get("members", []))
+        except Exception:
+            return _mock_assign([], [])
+    mock_map = {
+        "requirement": lambda: _mock_analyze(prompt),
+        "task": lambda: _mock_breakdown(prompt),
+        "planning": lambda: _mock_story_points(prompt),
+        "risk": lambda: _mock_risks(prompt),
+        "forecast": lambda: _mock_forecast(json.loads(prompt) if prompt.startswith("{") else {}),
+        "review": lambda: _mock_review(prompt),
+        "documentation": lambda: _mock_documentation(prompt),
+    }
+    return mock_map.get(agent_type, lambda: {"message": "ok"})()
+
+
 async def _run_agent(
     session: Session,
     agent_type: str,
     prompt: str,
     user_id: int | None = None,
     project_id: int | None = None,
+    mock_context: dict[str, Any] | None = None,
 ) -> tuple[dict[str, Any], PromptHistory]:
     agent = session.exec(select(AIAgent).where(AIAgent.agent_type == agent_type)).first()
     agent_id = agent.id if agent else None
     agent_name = agent.name if agent else agent_type
 
-    if settings.ai_use_mock or not settings.openai_api_key:
-        mock_map = {
-            "requirement": lambda: _mock_analyze(prompt),
-            "task": lambda: _mock_breakdown(prompt),
-            "planning": lambda: _mock_story_points(prompt),
-            "risk": lambda: _mock_risks(prompt),
-            "forecast": lambda: _mock_forecast(json.loads(prompt) if prompt.startswith("{") else {}),
-            "assignment": lambda: _mock_assign([], []),
-            "review": lambda: _mock_review(prompt),
-            "documentation": lambda: _mock_documentation(prompt),
-        }
-        result = mock_map.get(agent_type, lambda: {"message": "ok"})()
-        if agent_type == "assignment":
-            data = json.loads(prompt)
-            result = _mock_assign(data.get("tasks", []), data.get("members", []))
-        raw = json.dumps(result, ensure_ascii=False)
-    else:
-        raw = await _call_openai(prompt)
-        try:
-            result = json.loads(raw)
-        except json.JSONDecodeError:
-            result = {"raw": raw}
+    llm_res = await generate_json_for_agent(
+        session=session,
+        agent_type=agent_type,
+        prompt=prompt,
+        mock_fn=lambda: _build_mock_result(agent_type, prompt, mock_context),
+        system_prompt=(agent.system_prompt if agent and agent.system_prompt else None)
+        or "Respond only with a valid JSON object.",
+    )
+    result = llm_res.data
+    raw = llm_res.raw_text
+    model_label = f"{llm_res.execution_mode}:{llm_res.model_used}" if llm_res.execution_mode != "mock" else "mock"
 
-    ph = _record_usage(session, agent_name, prompt, raw, user_id, project_id, agent_id)
+    ph = _record_usage(session, agent_name, prompt, raw, user_id, project_id, agent_id, model_label=model_label)
+    if ph.id is not None:
+        _LLM_META_BY_PROMPT_ID[ph.id] = {
+            "execution_mode": llm_res.execution_mode,
+            "model_used": llm_res.model_used,
+            "provider_name": llm_res.provider_name,
+            "latency_ms": llm_res.latency_ms,
+            "error_reason": llm_res.error_reason,
+        }
     return result, ph
 
 
@@ -411,6 +434,7 @@ async def analyze_requirement(session: Session, text: str, user_id: int | None, 
         legacy_data=legacy_data,
         action_record=None,
     )
+    envelope["llm_meta"] = _LLM_META_BY_PROMPT_ID.pop(ph.id, {}) if ph.id is not None else {}
     _complete_job(session, job, envelope)
     return envelope
 
@@ -552,6 +576,7 @@ async def breakdown_story(session: Session, user_story: str, user_id: int | None
         legacy_data=legacy_data,
         action_record=action_record,
     )
+    envelope["llm_meta"] = _LLM_META_BY_PROMPT_ID.pop(ph.id, {}) if ph.id is not None else {}
     _complete_job(session, job, envelope)
     return envelope
 
@@ -651,6 +676,7 @@ async def estimate_story_points(session: Session, user_story: str, user_id: int 
         legacy_data=legacy_data,
         action_record=action_record,
     )
+    envelope["llm_meta"] = _LLM_META_BY_PROMPT_ID.pop(ph.id, {}) if ph.id is not None else {}
     _complete_job(session, job, envelope)
     return envelope
 
@@ -755,6 +781,7 @@ async def detect_risks(session: Session, project_id: int, context: str, user_id:
         legacy_data=legacy_data,
         action_record=action_record,
     )
+    envelope["llm_meta"] = _LLM_META_BY_PROMPT_ID.pop(ph.id, {}) if ph.id is not None else {}
     _complete_job(session, job, envelope)
     return envelope
 
@@ -826,6 +853,7 @@ async def forecast_project(session: Session, project_id: int, sprint_data: dict,
         legacy_data=legacy_data,
         action_record=None,
     )
+    envelope["llm_meta"] = _LLM_META_BY_PROMPT_ID.pop(ph.id, {}) if ph.id is not None else {}
     _complete_job(session, job, envelope)
     return envelope
 
@@ -852,7 +880,10 @@ async def suggest_assignments(session: Session, project_id: int, task_ids: list[
             "phase": "PERCEIVE",
             "tool": "tool_analyze_team_capacity",
             "input": {"project_id": project_id},
-            "observation": f"Khảo sát {len(team_data)} thành viên: {', '.join(f'{m['username']} ({m['active_tasks_count']} tasks)' for m in team_data[:3])}.",
+            "observation": "Khảo sát {} thành viên: {}.".format(
+                len(team_data),
+                ", ".join(f"{m['username']} ({m['active_tasks_count']} tasks)" for m in team_data[:3]),
+            ),
         },
     ]
 
@@ -866,7 +897,14 @@ async def suggest_assignments(session: Session, project_id: int, task_ids: list[
     payload = json.dumps({"tasks": tasks_data, "members": members_data})
     prompt = AGENT_PROMPTS["assignment"].format(tasks=json.dumps(tasks_data), members=json.dumps(members_data))
     job = _create_job(session, "assignment", "assign", payload, project_id, user_id)
-    result, ph = await _run_agent(session, "assignment", prompt, user_id, project_id)
+    result, ph = await _run_agent(
+        session,
+        "assignment",
+        prompt,
+        user_id,
+        project_id,
+        mock_context={"tasks": tasks_data, "members": members_data},
+    )
     
     assignments = result.get("assignments", [])
 
@@ -931,6 +969,7 @@ async def suggest_assignments(session: Session, project_id: int, task_ids: list[
         legacy_data=legacy_data,
         action_record=action_record,
     )
+    envelope["llm_meta"] = _LLM_META_BY_PROMPT_ID.pop(ph.id, {}) if ph.id is not None else {}
     _complete_job(session, job, envelope)
     return envelope
 

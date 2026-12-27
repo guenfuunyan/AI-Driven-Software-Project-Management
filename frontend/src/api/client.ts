@@ -1,15 +1,27 @@
 import axios from 'axios';
 import { useAuthStore } from '../store/auth';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
+export const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || '/api';
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 30000,
+  timeout: 120000,
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+// Dynamically bind to Electron sidecar port when running inside Desktop App
+if (typeof window !== 'undefined' && window.desktopAPI?.isDesktop) {
+  window.desktopAPI
+    .getApiBaseUrl()
+    .then((url) => {
+      if (url) {
+        apiClient.defaults.baseURL = url;
+      }
+    })
+    .catch(() => {});
+}
 
 apiClient.interceptors.request.use(
   (config) => {
@@ -376,6 +388,9 @@ export interface DeliberationResponse {
   actionable_plan: string[];
   tradeoff_analysis: string;
   hitl_options: TradeoffOption[];
+  correlation_id?: string | null;
+  rounds_executed?: number;
+  messages?: any[];
   status: string;
 }
 
@@ -401,6 +416,7 @@ export async function aiDeliberate(
     sprint_id?: number;
     acceptance_criteria?: string;
     context?: any;
+    rounds?: number;
   }
 ): Promise<DeliberationResponse> {
   const response = await apiClient.post<DeliberationResponse>('/ai/deliberate', payload, getHeaders(token));

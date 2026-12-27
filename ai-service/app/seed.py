@@ -7,12 +7,15 @@ from .core.security import hash_password
 from .db import engine, init_db
 from .models import (
     AIAgent,
+    AgentModelProfile,
     Epic,
     Feature,
+    LLMProviderConfig,
     Project,
     ProjectMember,
     Risk,
     Role,
+    RoleAgentPack,
     Sprint,
     Task,
     User,
@@ -143,6 +146,112 @@ def seed_database() -> None:
                 existing = session.exec(select(AIAgent).where(AIAgent.agent_type == agent_type)).first()
                 if not existing:
                     session.add(AIAgent(name=name, agent_type=agent_type, description=desc, system_prompt=prompt))
+            session.commit()
+
+        # ==============================================================
+        # LOCAL AI PROVIDERS, MODEL PROFILES & ROLE AGENT PACKS
+        # ==============================================================
+        default_providers = [
+            ("ollama-local", "ollama", settings.ollama_base_url, None, True, True, settings.local_llm_timeout_seconds),
+            ("lmstudio-local", "openai_compatible", settings.openai_compat_base_url, None, False, True, settings.local_llm_timeout_seconds),
+            ("openai-cloud", "openai_compatible", "https://api.openai.com/v1", "OPENAI_API_KEY", False, bool(settings.openai_api_key), 60),
+            ("mock-local", "mock", "mock://local", None, False, True, 5),
+        ]
+        for pname, ptype, purl, penv, pdef, pen, ptimeout in default_providers:
+            if not session.exec(select(LLMProviderConfig).where(LLMProviderConfig.name == pname)).first():
+                session.add(
+                    LLMProviderConfig(
+                        name=pname,
+                        provider_type=ptype,
+                        base_url=purl,
+                        api_key_env=penv,
+                        is_default=pdef,
+                        is_enabled=pen,
+                        timeout_seconds=ptimeout,
+                    )
+                )
+        session.commit()
+
+        ollama_provider = session.exec(select(LLMProviderConfig).where(LLMProviderConfig.name == "ollama-local")).first()
+        ollama_id = ollama_provider.id if ollama_provider else None
+
+        # (agent_type, model_name, fallback_model_name, ram_gb, disk_gb, temperature)
+        model_profiles_seed = [
+            ("requirement", "qwen2.5:3b", "llama3.2:1b", 4.0, 1.9, 0.2),
+            ("planning", "qwen2.5:3b", "llama3.2:1b", 4.0, 1.9, 0.15),
+            ("risk", "llama3.2:3b", "llama3.2:1b", 4.0, 2.0, 0.2),
+            ("forecast", "llama3.2:3b", "llama3.2:1b", 4.0, 2.0, 0.1),
+            ("assignment", "llama3.2:3b", "llama3.2:1b", 4.0, 2.0, 0.15),
+            ("task", "qwen2.5-coder:7b", "qwen2.5-coder:3b", 8.0, 4.7, 0.2),
+            ("review", "qwen2.5-coder:7b", "qwen2.5-coder:3b", 8.0, 4.7, 0.1),
+            ("documentation", "qwen2.5:3b", "llama3.2:1b", 4.0, 1.9, 0.3),
+            ("po_agent", "qwen2.5:3b", "llama3.2:1b", 4.0, 1.9, 0.3),
+            ("tech_lead_agent", "qwen2.5-coder:7b", "qwen2.5-coder:3b", 8.0, 4.7, 0.2),
+            ("scrum_master_agent", "qwen2.5:3b", "llama3.2:1b", 4.0, 1.9, 0.2),
+            ("arbitration_agent", "qwen2.5:3b", "llama3.2:1b", 4.0, 1.9, 0.15),
+        ]
+        for atype, mname, fallback, ram_gb, disk_gb, temp in model_profiles_seed:
+            if not session.exec(select(AgentModelProfile).where(AgentModelProfile.agent_type == atype)).first():
+                session.add(
+                    AgentModelProfile(
+                        agent_type=atype,
+                        provider_id=ollama_id,
+                        model_name=mname,
+                        fallback_model_name=fallback,
+                        recommended_ram_gb=ram_gb,
+                        disk_size_gb=disk_gb,
+                        is_installed=False,
+                        install_status="not_installed",
+                        download_progress=0.0,
+                        temperature=temp,
+                        keep_alive=settings.local_llm_keep_alive,
+                    )
+                )
+        session.commit()
+
+        role_packs_seed = [
+            # PM pack (~3.9 GB total shared across 2 models)
+            ("pm", "requirement", True, 1, "Phân tích và chuẩn hóa User Story theo INVEST"),
+            ("pm", "planning", True, 2, "Ước lượng Story Points theo Fibonacci"),
+            ("pm", "po_agent", True, 3, "Đánh giá giá trị kinh doanh trong thảo luận đa agent"),
+            ("pm", "scrum_master_agent", True, 4, "Giám sát capacity và velocity trong Sprint"),
+            ("pm", "arbitration_agent", True, 5, "Tổng hợp hòa giải mâu thuẫn đa agent"),
+            ("pm", "risk", True, 6, "Phát hiện sớm rủi ro tiến độ, phạm vi và nguồn lực"),
+            ("pm", "forecast", True, 7, "Dự báo xác suất hoàn thành và Burndown"),
+            ("pm", "assignment", True, 8, "Cân bằng tải khi phân công lập trình viên"),
+            ("pm", "task", False, 9, "Tùy chọn: tự phân rã subtasks kỹ thuật"),
+            # Developer pack (~6.6 GB default, or ~3.9 GB with qwen2.5-coder:3b fallback)
+            ("developer", "task", True, 1, "Phân rã User Story thành các subtasks kỹ thuật"),
+            ("developer", "review", True, 2, "Review mã nguồn, phát hiện lỗi biên và nợ kỹ thuật"),
+            ("developer", "tech_lead_agent", True, 3, "Phản biện kiến trúc & bảo mật trong thảo luận đa agent"),
+            ("developer", "documentation", True, 4, "Tự động sinh tài liệu API & kỹ thuật"),
+            ("developer", "risk", False, 5, "Tùy chọn: tự kiểm tra rủi ro kỹ thuật cục bộ"),
+            # Admin pack (all 12 agents)
+            ("admin", "requirement", True, 1, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "planning", True, 2, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "risk", True, 3, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "forecast", True, 4, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "assignment", True, 5, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "task", True, 6, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "review", True, 7, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "documentation", True, 8, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "po_agent", True, 9, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "tech_lead_agent", True, 10, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "scrum_master_agent", True, 11, "Quản trị toàn bộ hệ thống AI Agent"),
+            ("admin", "arbitration_agent", True, 12, "Quản trị toàn bộ hệ thống AI Agent"),
+            # Viewer role needs 0 models (read-only)
+        ]
+        if not session.exec(select(RoleAgentPack)).first():
+            for rname, atype, req, order, rationale in role_packs_seed:
+                session.add(
+                    RoleAgentPack(
+                        role_name=rname,
+                        agent_type=atype,
+                        is_required=req,
+                        priority_order=order,
+                        rationale=rationale,
+                    )
+                )
             session.commit()
 
         # ==============================================================

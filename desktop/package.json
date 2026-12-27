@@ -1,0 +1,24 @@
+{
+  "name": "ai-pm-desktop",
+  "version": "1.0.0",
+  "description": "Electron Desktop App for AI-Driven Software Project Management with Local Multi-Agent AI",
+  "main": "dist/main.js",
+  "private": true,
+  "scripts": {
+    "build:ts": "tsc -p tsconfig.json",
+    "build:frontend": "npm --prefix ../frontend run build",
+    "dev:frontend": "npm --prefix ../frontend run dev",
+    "dev": "npm run build:ts && concurrently \"npm run dev:frontend\" \"wait-on http://localhost:5173 && cross-env ELECTRON_DEV=1 electron .\"",
+    "start": "npm run build:ts && electron .",
+    "dist:win": "npm run build:frontend && npm run build:ts && electron-builder --win --config electron-builder.yml"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "concurrently": "^9.1.0",
+    "cross-env": "^7.0.3",
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8",
+    "typescript": "^5.6.2",
+    "wait-on": "^8.0.1"
+  }
+}

@@ -49,7 +49,7 @@ Sprint data:
 
 ASSIGN_TASKS = """You are an Assignment Agent. Suggest task assignees using an intelligent scheduling heuristic to optimize resource distribution.
 Balance workload, match skills, and minimize project bottlenecks.
-Return JSON with key "assignments": array of {task_id, assignee_id, reason}.
+Return JSON with key "assignments": array of {{task_id, assignee_id, reason}}.
 
 Tasks:
 {tasks}
@@ -66,7 +66,7 @@ Content:
 """
 
 DOCUMENTATION = """You are a Documentation Agent. Generate clear technical documentation.
-Return JSON: title, sections (array of {heading, body}).
+Return JSON: title, sections (array of {{heading, body}}).
 
 Topic:
 {topic}

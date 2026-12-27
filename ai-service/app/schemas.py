@@ -41,8 +41,6 @@ class UserRead(BaseModel):
         orm_mode = True
 
 
-
-
 class UserUpdate(BaseModel):
     full_name: Optional[str] = None
     email: Optional[EmailStr] = None
@@ -76,8 +74,6 @@ class ProjectRead(BaseModel):
         orm_mode = True
 
 
-
-
 class ProjectMemberCreate(BaseModel):
     user_id: int
     role: str = "developer"
@@ -92,8 +88,6 @@ class ProjectMemberRead(BaseModel):
 
     class Config:
         orm_mode = True
-
-
 
 
 # Epic / Feature / Story
@@ -117,8 +111,6 @@ class EpicRead(BaseModel):
         orm_mode = True
 
 
-
-
 class FeatureCreate(BaseModel):
     title: str
     description: Optional[str] = None
@@ -135,8 +127,6 @@ class FeatureRead(BaseModel):
 
     class Config:
         orm_mode = True
-
-
 
 
 class UserStoryCreate(BaseModel):
@@ -181,8 +171,6 @@ class UserStoryRead(BaseModel):
         orm_mode = True
 
 
-
-
 # Sprint
 class SprintCreate(BaseModel):
     name: str
@@ -212,8 +200,6 @@ class SprintRead(BaseModel):
 
     class Config:
         orm_mode = True
-
-
 
 
 # Task
@@ -270,8 +256,6 @@ class TaskRead(BaseModel):
         orm_mode = True
 
 
-
-
 # Risk
 class RiskCreate(BaseModel):
     title: str
@@ -310,8 +294,6 @@ class RiskRead(BaseModel):
         orm_mode = True
 
 
-
-
 # Forecast
 class ForecastRead(BaseModel):
     id: int
@@ -326,8 +308,6 @@ class ForecastRead(BaseModel):
 
     class Config:
         orm_mode = True
-
-
 
 
 # Comment
@@ -349,8 +329,6 @@ class CommentRead(BaseModel):
         orm_mode = True
 
 
-
-
 # Notification
 class NotificationRead(BaseModel):
     id: int
@@ -363,8 +341,6 @@ class NotificationRead(BaseModel):
 
     class Config:
         orm_mode = True
-
-
 
 
 # Release
@@ -388,8 +364,6 @@ class ReleaseRead(BaseModel):
 
     class Config:
         orm_mode = True
-
-
 
 
 # Dashboard / Reports
@@ -466,8 +440,6 @@ class AIAgentRead(BaseModel):
         orm_mode = True
 
 
-
-
 class AIJobRead(BaseModel):
     id: int
     agent_id: int
@@ -482,6 +454,111 @@ class AIJobRead(BaseModel):
         orm_mode = True
 
 
+# ==============================================================================
+# Local AI Providers, Model Profiles, Role Packs & A2A Messages
+# ==============================================================================
+class LLMProviderRead(BaseModel):
+    id: int
+    name: str
+    provider_type: str
+    base_url: str
+    api_key_env: Optional[str]
+    is_default: bool
+    is_enabled: bool
+    timeout_seconds: int
+    updated_at: datetime
+
+    class Config:
+        orm_mode = True
+
+
+class LLMProviderUpsert(BaseModel):
+    name: str
+    provider_type: str = Field(default="ollama")  # "ollama", "openai_compatible", "mock"
+    base_url: str
+    api_key_env: Optional[str] = None
+    is_default: bool = False
+    is_enabled: bool = True
+    timeout_seconds: int = Field(default=120, ge=5, le=600)
+
+
+class AgentModelProfileRead(BaseModel):
+    id: int
+    agent_type: str
+    provider_id: Optional[int]
+    provider_name: Optional[str] = None
+    provider_type: Optional[str] = None
+    model_name: str
+    fallback_model_name: Optional[str]
+    recommended_ram_gb: float
+    disk_size_gb: float
+    is_installed: bool
+    install_status: str
+    download_progress: float
+    last_checked_at: Optional[datetime]
+    temperature: float
+    keep_alive: str
+
+    class Config:
+        orm_mode = True
+
+
+class AgentModelProfileUpdate(BaseModel):
+    provider_id: Optional[int] = None
+    model_name: Optional[str] = None
+    fallback_model_name: Optional[str] = None
+    temperature: Optional[float] = Field(default=None, ge=0.0, le=2.0)
+    keep_alive: Optional[str] = None
+    is_installed: Optional[bool] = None
+
+
+class ModelPullRequest(BaseModel):
+    model_name: str
+    provider_id: Optional[int] = None
+
+
+class AgentMessageRead(BaseModel):
+    id: int
+    correlation_id: str
+    deliberation_id: Optional[int]
+    project_id: Optional[int]
+    round_number: int
+    sender_agent: str
+    receiver_agent: str
+    message_type: str
+    content_json: str
+    execution_mode: str
+    model_used: str
+    latency_ms: int
+    created_at: datetime
+
+    class Config:
+        orm_mode = True
+
+
+class PipelineRunRequest(BaseModel):
+    user_story: str
+    project_id: int
+    steps: Optional[list[str]] = None
+    task_ids: Optional[list[int]] = None
+
+
+class PipelineStepResult(BaseModel):
+    step: int
+    agent_type: str
+    execution_mode: str
+    model_used: str
+    latency_ms: int
+    summary: str
+    output: dict
+
+
+class PipelineRunResponse(BaseModel):
+    correlation_id: str
+    project_id: int
+    steps_executed: list[PipelineStepResult]
+    messages: list[AgentMessageRead]
+    status: str
 
 
 # Autonomous Multi-Agent Deliberation & Conflict Resolution
@@ -491,6 +568,7 @@ class DeliberateRequest(BaseModel):
     sprint_id: Optional[int] = None
     acceptance_criteria: Optional[str] = None
     context: Optional[dict] = None
+    rounds: int = Field(default=2, ge=1, le=3)
 
 
 class AgentThoughtDetail(BaseModel):
@@ -529,6 +607,8 @@ class TradeoffOption(BaseModel):
 
 class DeliberationResponse(BaseModel):
     deliberation_id: int
+    correlation_id: Optional[str] = None
+    rounds_executed: int = 1
     topic: str
     agents_thoughts: list[AgentThoughtDetail]
     conflict_severity: float
@@ -541,6 +621,7 @@ class DeliberationResponse(BaseModel):
     actionable_plan: list[str] = []
     tradeoff_analysis: str
     hitl_options: list[TradeoffOption] = []
+    messages: list[AgentMessageRead] = []
     status: str
 
 
@@ -594,7 +675,3 @@ class AgentActionRecordRead(BaseModel):
 
     class Config:
         orm_mode = True
-
-
-
-

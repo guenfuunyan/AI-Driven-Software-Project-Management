@@ -10,6 +10,7 @@ import TasksPage from './pages/TasksPage';
 import RisksPage from './pages/RisksPage';
 import ForecastPage from './pages/ForecastPage';
 import AIPage from './pages/AIPage';
+import LocalAIHubPage from './pages/LocalAIHubPage';
 import ReportsPage from './pages/ReportsPage';
 import SettingsPage from './pages/SettingsPage';
 import { useAuthStore } from './store/auth';
@@ -43,6 +44,7 @@ function App() {
           <Route path="risks" element={<RisksPage />} />
           <Route path="forecast" element={<ForecastPage />} />
           <Route path="ai" element={<AIPage />} />
+          <Route path="local-ai" element={<LocalAIHubPage />} />
           <Route path="reports" element={<ReportsPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
