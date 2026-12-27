@@ -253,6 +253,23 @@ class AuditLog(SQLModel, table=True):
     created_at: datetime = Field(default_factory=datetime.utcnow)
 
 
+class AutonomousWorkflowRun(SQLModel, table=True):
+    """Persistent state/checkpoint for an autonomous PM action chain."""
+
+    id: Optional[int] = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
+    chain_type: str = Field(index=True)
+    status: str = Field(default="pending", index=True)
+    current_step: str = Field(default="created")
+    input_json: Optional[str] = None
+    checkpoint_json: Optional[str] = None
+    result_json: Optional[str] = None
+    error_json: Optional[str] = None
+    user_id: Optional[int] = Field(default=None, foreign_key="user.id")
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
+
+
 class AgentDeliberation(SQLModel, table=True):
     id: Optional[int] = Field(default=None, primary_key=True)
     project_id: Optional[int] = Field(default=None, foreign_key="project.id", index=True)
@@ -376,5 +393,46 @@ class AgentMessage(SQLModel, table=True):
     model_used: str = Field(default="mock")
     latency_ms: int = Field(default=0)
     created_at: datetime = Field(default_factory=datetime.utcnow)
+
+
+class ChangeRequest(SQLModel, table=True):
+    """Tracks Change Requests evaluated by the Autonomous PM Agent (RAG + ML + LLM)."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
+    sprint_id: Optional[int] = Field(default=None, foreign_key="sprint.id")
+    requested_by_user_id: Optional[int] = Field(default=None, foreign_key="user.id")
+    title: str
+    description: str
+    estimated_hours: float = Field(default=16.0)
+    requested_budget_delta: float = Field(default=0.0)
+    schedule_impact_days: float = Field(default=0.0)
+    budget_impact_usd: float = Field(default=0.0)
+    ml_delay_probability: float = Field(default=0.0)
+    risk_score: float = Field(default=0.0)
+    governance_mode: str = Field(default="HITL", index=True)  # "HITL", "HOTL", "HOOL"
+    status: str = Field(default="pending_hitl", index=True)  # "pending_hitl", "approved", "rejected"
+    recommendation: Optional[str] = None
+    options_json: str = Field(default="[]")
+    rag_context_json: str = Field(default="[]")
+    correlation_id: Optional[str] = Field(default=None, index=True)
+    decision_notes: Optional[str] = None
+    decided_by_user_id: Optional[int] = Field(default=None, foreign_key="user.id")
+    created_at: datetime = Field(default_factory=datetime.utcnow)
+    decided_at: Optional[datetime] = None
+
+
+class ExternalIntegration(SQLModel, table=True):
+    """Adapter config for external PM tools (Jira, Asana, Trello) — never stores raw tokens."""
+    id: Optional[int] = Field(default=None, primary_key=True)
+    project_id: int = Field(foreign_key="project.id", index=True)
+    provider: str = Field(index=True)  # "jira", "asana", "trello"
+    base_url: str = Field(default="")
+    project_key: str = Field(default="")
+    api_token_env: Optional[str] = None  # Env var name only
+    is_enabled: bool = Field(default=True)
+    dry_run_mode: bool = Field(default=True)
+    last_sync_status: Optional[str] = None
+    last_synced_at: Optional[datetime] = None
+    updated_at: datetime = Field(default_factory=datetime.utcnow)
 
 

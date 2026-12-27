@@ -1,6 +1,6 @@
 export type RoleName = 'admin' | 'pm' | 'developer' | 'viewer';
 
-export type PageKey = 'dashboard' | 'projects' | 'sprint' | 'stories' | 'tasks' | 'risks' | 'forecast' | 'ai' | 'local_ai' | 'reports' | 'settings';
+export type PageKey = 'dashboard' | 'projects' | 'sprint' | 'stories' | 'tasks' | 'risks' | 'forecast' | 'ai' | 'autonomous_pm' | 'local_ai' | 'reports' | 'settings';
 
 export interface PageAccess {
   canView: boolean;
@@ -25,6 +25,7 @@ const PAGE_RULES: Record<PageKey, { allowedRoles: RoleName[]; requireManage?: bo
   risks: { allowedRoles: ['admin', 'pm', 'developer', 'viewer'] },
   forecast: { allowedRoles: ['admin', 'pm', 'developer', 'viewer'] },
   ai: { allowedRoles: ['admin', 'pm', 'developer'] },
+  autonomous_pm: { allowedRoles: ['admin', 'pm', 'developer'] },
   local_ai: { allowedRoles: ['admin', 'pm', 'developer', 'viewer'] },
   reports: { allowedRoles: ['admin', 'pm', 'developer', 'viewer'] },
   settings: { allowedRoles: ['admin', 'pm'] },
@@ -70,6 +71,7 @@ export function getReadOnlyNotice(page: PageKey, role: RoleName | string | undef
     risks: 'Bạn chỉ có thể xem rủi ro và phân tích, không thể cập nhật.',
     forecast: 'Bạn chỉ có thể xem dự báo và xu hướng.',
     ai: 'Bạn chỉ có thể xem các công cụ AI nhưng không thể kích hoạt hành động.',
+    autonomous_pm: 'Bạn chỉ có thể xem báo cáo Autonomous PM, không thể phê duyệt quyết định.',
     local_ai: 'Vai trò Viewer không cần cài đặt Local AI model (0 GB).',
     reports: 'Bạn chỉ có thể xem báo cáo và số liệu.',
     settings: 'Bạn chỉ có thể xem thông tin hồ sơ cơ bản.'

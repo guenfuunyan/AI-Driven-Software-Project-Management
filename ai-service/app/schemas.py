@@ -675,3 +675,99 @@ class AgentActionRecordRead(BaseModel):
 
     class Config:
         orm_mode = True
+
+
+# ==============================================================================
+# Autonomous PM Agent (Delay Monitor, Change Requests, RAG, External PM Tools)
+# ==============================================================================
+class DelayMonitorRequest(BaseModel):
+    project_id: int
+    auto_notify: bool = True
+    delay_threshold: float = Field(default=0.50, ge=0.1, le=0.95)
+
+
+class AutonomousWorkflowRunRead(BaseModel):
+    id: int
+    project_id: int
+    chain_type: str
+    status: str
+    current_step: str
+    input_json: Optional[str]
+    checkpoint_json: Optional[str]
+    result_json: Optional[str]
+    error_json: Optional[str]
+    user_id: Optional[int]
+    created_at: datetime
+    updated_at: datetime
+
+    class Config:
+        orm_mode = True
+
+
+class ChangeRequestCreate(BaseModel):
+    project_id: int
+    sprint_id: Optional[int] = None
+    title: str
+    description: str
+    estimated_hours: float = Field(default=16.0, ge=1.0, le=1000.0)
+    requested_budget_delta: float = Field(default=0.0, ge=0.0)
+
+
+class ChangeRequestRead(BaseModel):
+    id: int
+    project_id: int
+    sprint_id: Optional[int]
+    requested_by_user_id: Optional[int]
+    title: str
+    description: str
+    estimated_hours: float
+    requested_budget_delta: float
+    schedule_impact_days: float
+    budget_impact_usd: float
+    ml_delay_probability: float
+    risk_score: float
+    governance_mode: str
+    status: str
+    recommendation: Optional[str]
+    options_json: str
+    rag_context_json: str
+    correlation_id: Optional[str]
+    decision_notes: Optional[str]
+    created_at: datetime
+    decided_at: Optional[datetime]
+
+    class Config:
+        orm_mode = True
+
+
+class ChangeRequestDecision(BaseModel):
+    decision: str  # "approved" | "rejected"
+    selected_option: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class ExternalIntegrationUpsert(BaseModel):
+    project_id: int
+    provider: str  # "jira" | "asana" | "trello"
+    base_url: str = ""
+    project_key: str = ""
+    api_token_env: Optional[str] = None
+    is_enabled: bool = True
+    dry_run_mode: bool = True
+
+
+class ExternalIntegrationRead(BaseModel):
+    id: int
+    project_id: int
+    provider: str
+    base_url: str
+    project_key: str
+    api_token_env: Optional[str]
+    is_enabled: bool
+    dry_run_mode: bool
+    last_sync_status: Optional[str]
+    last_synced_at: Optional[datetime]
+    updated_at: datetime
+
+    class Config:
+        orm_mode = True

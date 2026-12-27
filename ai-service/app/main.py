@@ -3,7 +3,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .config import get_settings
 from .db import init_db
-from .api import ai, auth, projects, sprints, tasks, stories, risks, forecasts, dashboard, local_ai
+from .api import ai, auth, projects, sprints, tasks, stories, risks, forecasts, dashboard, local_ai, autonomous_pm
 
 settings = get_settings()
 
@@ -33,6 +33,7 @@ app.include_router(risks.router)
 app.include_router(forecasts.router)
 app.include_router(dashboard.router)
 app.include_router(local_ai.router)
+app.include_router(autonomous_pm.router)
 
 @app.on_event("startup")
 def on_startup():

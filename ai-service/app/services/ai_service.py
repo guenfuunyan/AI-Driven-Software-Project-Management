@@ -28,6 +28,7 @@ from .agent_runtime import (
     tool_inspect_sprint_backlog,
 )
 from .llm_providers import generate_json_for_agent
+from .policy_engine import evaluate_governance
 
 settings = get_settings()
 _LLM_META_BY_PROMPT_ID: dict[int, dict[str, Any]] = {}
@@ -124,11 +125,7 @@ def _mock_analyze(text: str) -> dict[str, Any]:
 
 
 def determine_collaboration_mode(automation_level: float, risk_level: float, ai_cost_estimate: float) -> str:
-    if risk_level >= 0.6 or automation_level < 0.4 or ai_cost_estimate >= 1.0:
-        return "HITL"
-    elif risk_level < 0.3 and automation_level >= 0.7 and ai_cost_estimate < 0.5:
-        return "HOOL"
-    return "HOTL"
+    return evaluate_governance(automation_level, risk_level, ai_cost_estimate).mode
 
 
 def _mock_breakdown(user_story: str) -> dict[str, Any]:
