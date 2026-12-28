@@ -1,150 +1,325 @@
-# 🚀 AI-Driven Software Project Management System
-> **Hệ thống Quản lý Dự án Phần mềm Hỗ trợ bởi Trí tuệ Nhân tạo Đa Agent & Giao thức Hợp tác AI DevOps (Human-in-the-Loop Governance)**
+# AI-Driven Software Project Management
 
----
+Hệ thống quản lý dự án phần mềm theo Agile/Scrum, tích hợp các AI Agent để phân tích yêu cầu, phân rã công việc, ước lượng Story Point, đánh giá rủi ro, dự báo Sprint và hỗ trợ phân công. Dự án hỗ trợ chế độ Mock mặc định nên có thể chạy và kiểm thử mà không cần khóa API.
 
-## 📌 1. Tổng quan Dự án (Project Overview)
+## Trạng thái hiện tại
 
-**AI-Driven Software Project Management** là một nền tảng quản lý dự án phần mềm theo phương pháp luận **Agile/Scrum** hiện đại tích hợp **Hệ sinh thái Trợ lý AI Đa Agent (Multi-Agent Architecture)** và **Mô hình Hợp tác DevOps Con người - AI (Human-AI Collaboration)**. 
+MVP và các luồng nâng cao đã được triển khai trong mã nguồn:
 
-Hệ thống cho phép doanh nghiệp tự động hóa các khâu phân tích yêu cầu, phân rã công việc, ước lượng độ phức tạp, đánh giá rủi ro dự báo và phân công công việc, đồng thời duy trì sự kiểm soát và giám sát an toàn của con người (Human Governance).
+- Đăng nhập JWT, refresh token, hồ sơ người dùng và phân quyền RBAC
+- Quản lý dự án, thành viên, Epic, Feature và Release
+- Quản lý Sprint, User Story, Task và lịch sử thay đổi Task
+- Dashboard KPI, Burndown Chart và Velocity
+- Quản lý rủi ro, bình luận, thông báo và báo cáo
+- Các AI Agent: Requirement, Planning, Task, Risk, Forecast, Assignment, Review và Documentation
+- Multi-agent deliberation, Agent-to-Agent pipeline, SSE streaming và HITL resolution
+- Autonomous PM: delay monitor, change request, RAG tìm ngữ cảnh, workflow checkpoint và resume
+- Local AI Hub: Ollama, OpenAI-compatible provider, Mock provider, model profile và role pack
+- Giao thức hành động AI: execute và rollback; theo dõi AI Job, PromptHistory và AIUsage
+- Giao diện React với kiểm tra phạm vi truy cập theo vai trò
+- Ứng dụng Electron Desktop chạy FastAPI sidecar và SQLite cục bộ
+- Portable Agent Workflow CLI có thể xuất báo cáo Markdown/JSON và HTML dashboard
+- Docker Compose cho PostgreSQL, Redis, AI Service, Spring Gateway và Frontend
 
----
+Các hạng mục trong tài liệu khái niệm không có nghĩa là đã được triển khai hoàn toàn. Redis và Spring Gateway hiện có trong Docker Compose/gateway, trong khi luồng dữ liệu nghiệp vụ chính của ứng dụng đang được xử lý bởi AI Service FastAPI.
 
-## 🏗️ 2. Kiến trúc Hệ thống (System Architecture)
-
-Hệ thống bao gồm 3 thành phần chính hoạt động theo mô hình Microservices decoupled:
+## Kiến trúc
 
 ```mermaid
-graph TD
-    User["👨‍💻 Người dùng / Trình duyệt"] -->|HTTP / Vite HMR| Frontend["🎨 Frontend (React 18 + Vite) - Port 5173"]
-    Frontend -->|REST API Proxy| AIFastAPI["🐍 AI Service (Python FastAPI) - Port 8000"]
-    Frontend -->|REST API| Gateway["☕ API Gateway (Spring Boot 3) - Port 8080"]
-    AIFastAPI -->|SQLModel ORM| DB[("🗄️ Database (SQLite / SQLModel)")]
-    AIFastAPI -->|LLM Prompts| MultiAgent["🤖 Multi-Agent AI Suite"]
+flowchart LR
+    Browser["Trình duyệt"] -->|REST /api| Frontend["React + Vite"]
+    Frontend -->|Development proxy| AI["FastAPI AI Service :8000"]
+    Frontend -->|Docker/Nginx proxy| Gateway["Spring Boot Gateway :8080"]
+    Gateway -->|Proxy REST| AI
+    Desktop["Electron Desktop"] --> Frontend
+    Desktop -->|Python sidecar| AI
+    CLI["Portable Agent Workflow CLI"] -->|Dùng chung agent runtime| AI
+    AI -->|SQLModel| DB[("SQLite local / PostgreSQL")]
+    AI -->|Mock hoặc LLM| Providers["Ollama / OpenAI-compatible / OpenAI"]
+    Redis["Redis :6379"]
 ```
 
-### 🛠️ Công nghệ Sử dụng (Tech Stack)
-- **Frontend App**: React 18, TypeScript, Vite, Recharts, Lucide Icons, Vanilla CSS Dark Theme (Port `5173`).
-- **AI Microservice**: Python 3.10+, FastAPI, SQLModel, Uvicorn, SQLite (`ai-service` Port `8000`).
-- **API Gateway**: Java 17, Spring Boot 3, Spring Security, Maven (`backend` Port `8080`).
-- **Bảo mật & Phân quyền**: OAuth2 / JWT Authentication, Phân quyền RBAC (Role-Based Access Control) 4 cấp độ.
+Trong môi trường phát triển web, Vite proxy `/api` trực tiếp sang AI Service. Trong Docker Compose, Nginx proxy `/api` sang Spring Gateway, sau đó Gateway chuyển tiếp sang AI Service. Ứng dụng Electron mở cùng frontend và tự khởi chạy AI Service sidecar trên loopback; CLI portable gọi trực tiếp agent runtime của AI Service, không cần giao diện web.
 
----
+## Công nghệ
 
-## 🤖 3. Kiến trúc Đa Agent AI (Multi-Agent AI Suite)
+| Thành phần | Công nghệ chính |
+|---|---|
+| Frontend | React 18, TypeScript, Vite 6, Ant Design, Recharts, Zustand |
+| Desktop | Electron 33, TypeScript, electron-builder |
+| AI Service | Python 3.10+, FastAPI, SQLModel, Pydantic, OpenAI SDK, HTTPX |
+| API Gateway | Java 21, Spring Boot 3.2.4, Spring Data JPA, Maven |
+| Cơ sở dữ liệu | SQLite cho chạy local, PostgreSQL 16 cho Docker |
+| AI runtime | Mock, Ollama local, OpenAI-compatible API và OpenAI |
+| Triển khai | Docker Compose, Nginx |
 
-Hệ thống tích hợp 6 AI Agents chuyên biệt tương ứng với từng giai đoạn phát triển dự án:
+Lưu ý: các phiên bản cài đặt cụ thể được quản lý trong `frontend/package.json`, `ai-service/requirements.txt` và `backend/pom.xml`.
 
-1. 🔍 **Requirement Agent (`/ai/analyze`)**:
-   - Phân tích tính khả thi, phạm vi tính năng và rủi ro kỹ thuật từ câu chuyện người dùng.
-   - Trả về tóm tắt tiếng Việt sạch sẽ và gợi ý tiêu chí chấp nhận (Acceptance Criteria).
-2. 🎯 **Planning Agent (`/ai/story-point`)**:
-   - Ước lượng điểm Story Points theo thang Fibonacci (1, 2, 3, 5, 8, 13, 21) dựa trên nguyên lý logic mờ.
-   - Cung cấp lý do và cơ sở đánh giá độ phức tạp kỹ thuật.
-3. ⚡ **Task Agent (`/ai/breakdown`)**:
-   - Phân rã User Story thành danh sách các task con tự động.
-   - Đánh giá khả năng tự động hóa (`automation_level`), mức độ rủi ro (`risk_level`) và ước tính chi phí Token AI.
-4. ⚠️ **Risk Agent (`/ai/risk`)**:
-   - Quét dữ liệu tiến độ và phát hiện các mối đe dọa tiềm ẩn dựa trên mô hình Mạng Bayesian.
-   - Tự động đề xuất kịch bản giảm thiểu rủi ro (Mitigation Plan).
-5. 📈 **Forecast Agent (`/ai/forecast`)**:
-   - Dự báo khả năng hoàn thành Sprint và đường Burndown bằng Mô hình Mạng Nơ-ron Nhân tạo (ANN).
-   - Đưa ra cảnh báo sớm về các điểm nghẽn tích hợp.
-6. ✨ **Assignment Agent (`/ai/assign`)**:
-   - Tự động đề xuất và phân công công việc cho lập trình viên dựa trên cân bằng khối lượng công việc (Workload Balance) và kỹ năng.
+## Giao diện
 
----
+Các trang frontend hiện có:
 
-## 🛡️ 4. Giao thức Hợp tác AI DevOps (Human-AI Collaboration Protocols)
+- Dashboard
+- Dự án
+- Sprint Kanban
+- Yêu cầu/User Stories
+- Công việc/Tasks
+- Rủi ro
+- Dự báo
+- Trợ lý AI
+- Autonomous PM
+- Local AI Hub
+- Báo cáo
+- Cài đặt
 
-Mỗi công việc trong hệ thống được gắn một trong 3 giao thức điều phối:
+## Electron Desktop
 
-| Giao thức | Tên đầy đủ | Điều kiện Kích hoạt | Cơ chế Hoạt động |
-| :--- | :--- | :--- | :--- |
-| 🟣 **HITL** | Human-in-the-Loop | Risk $\ge 0.60$ hoặc Aut $< 0.40$ hoặc Cost $\ge \$1.00$ | **Duyệt thủ công**: Con người phải phê duyệt từng bước trước khi AI thực thi bước tiếp theo. |
-| 🔵 **HOTL** | Human-on-the-Loop | Mặc định (Default) | **Giám sát động**: AI chạy tự động, con người theo dõi và có thể nhấn **"Can thiệp"** để bơm lệnh ghi đè. |
-| 🟢 **HOOL** | Human-out-of-the-Loop | Risk $< 0.30$ và Aut $\ge 0.70$ và Cost $< \$0.50$ | **Tự động hoàn toàn**: AI chạy tự động hoàn toàn, cung cấp nút **"Hoàn tác (Rollback)"** để phục hồi trạng thái cũ. |
+Ứng dụng desktop dùng lại frontend React và AI Service. Electron khởi chạy FastAPI sidecar trên `127.0.0.1`, tự chọn cổng trống nếu cổng mặc định đang bận, và lưu SQLite trong thư mục dữ liệu riêng của ứng dụng. Sidecar được dừng khi đóng app. Các model Ollama/LM Studio không được đóng gói cùng bộ cài.
 
----
+Chạy ở chế độ phát triển:
 
-## 🔑 5. Danh sách Tài khoản Demo (Demo Accounts)
-
-Hệ thống hỗ trợ phân quyền kiểm soát truy cập dựa trên vai trò (RBAC):
-
-| Vai trò (Role) | Username | Password | Quyền hạn tiêu biểu |
-| :--- | :--- | :--- | :--- |
-| **Admin** | `admin` | `admin123` | Quản trị toàn bộ hệ thống, xem nhật ký AI, cấu hình bảo mật |
-| **Project Manager** | `pm` | `pm123456` | Quản lý dự án, Sprints, User Stories, phân công AI, đánh giá rủi ro |
-| **Developer** | `dev` | `dev123456` | Thực thi công việc, chạy mô phỏng AI DevOps Sandbox, phân rã task |
-| **Viewer** | `viewer` | `viewer123456` | Chỉ xem tiến độ, biểu đồ Burndown, báo cáo Velocity |
-
----
-
-## 🚀 6. Hướng dẫn Khởi chạy Hệ thống (Quick Start Guide)
-
-### 1️⃣ Khởi chạy AI Microservice (Python FastAPI)
-```bash
-cd ai-service
-# Cài đặt môi trường ảo Python (nếu chưa có)
-python -m venv .venv
-.\.venv\Scripts\activate
-
-# Cài đặt thư viện phụ thuộc
-pip install -r requirements.txt
-
-# Khởi chạy server FastAPI trên port 8000
-python -m uvicorn app.main:app --port 8000
-```
-
-### 2️⃣ Khởi chạy API Gateway (Spring Boot)
-```bash
-cd backend
-# Khởi chạy ứng dụng Spring Boot với Maven wrapper
-.\mvnw.cmd spring-boot:run
-```
-
-### 3️⃣ Khởi chạy Frontend App (React Vite)
 ```bash
 cd frontend
-# Cài đặt npm dependencies
 npm install
 
-# Khởi chạy Vite dev server trên port 5173
+cd ../desktop
+npm install
 npm run dev
 ```
 
-📌 Truy cập ứng dụng tại địa chỉ: **`http://localhost:5173`**
+Đóng gói bộ cài Windows:
 
----
-
-## 📂 7. Cấu trúc Thư mục Dự án (Directory Structure)
-
+```bash
+cd desktop
+npm run dist:win
 ```
+
+Trong Local AI Hub, có thể cấu hình Ollama hoặc OpenAI-compatible provider. Mock/fallback được bật mặc định để ứng dụng vẫn chạy khi chưa có model local.
+
+## Portable Agent Workflow CLI
+
+Script CLI tái sử dụng agent runtime và orchestration của AI Service để chạy workflow đa Agent ngoài giao diện web, gồm phân tích User Story, ước lượng Story Point, phân rã Task, rà soát rủi ro và deliberation. Có thể chạy tương tác hoặc xuất báo cáo Markdown/JSON và HTML:
+
+```bash
+# Sau khi cài dependencies Python của ai-service
+python scripts/portable_agent_workflow.py --interactive
+python scripts/portable_agent_workflow.py --project-id 1 --story "Tích hợp cổng thanh toán"
+python scripts/portable_agent_workflow.py --export workflow-report.md --html workflow-dashboard.html
+```
+
+Có thể dùng launcher tương tác `scripts/run_workflow.sh` (Linux/macOS) hoặc `scripts/run_workflow.bat` (Windows). Mặc định các action cần phê duyệt không tự động được thực thi; chỉ bật `--auto-execute` khi chủ động muốn áp dụng action vào database.
+
+## AI Agents và API
+
+| Agent | Endpoint | Chức năng |
+|---|---|---|
+| Requirement | `POST /ai/analyze` | Phân tích yêu cầu và gợi ý Acceptance Criteria |
+| Planning | `POST /ai/story-point` | Ước lượng Fibonacci Story Point |
+| Task | `POST /ai/breakdown` | Phân rã User Story thành Task |
+| Risk | `POST /ai/risk` | Phát hiện rủi ro và đề xuất mitigation |
+| Forecast | `POST /ai/forecast` | Dự báo tiến độ và lưu kết quả forecast |
+| Assignment | `POST /ai/assign` | Gợi ý và áp dụng phân công Task |
+| Review | `POST /ai/review` | Rà soát nội dung |
+| Documentation | `POST /ai/documentation` | Sinh tài liệu theo chủ đề |
+
+Các endpoint đa Agent bổ sung:
+
+- `POST /ai/deliberate` và `POST /ai/deliberate/stream`
+- `POST /ai/pipeline/run`
+- `GET /ai/deliberations`
+- `GET /ai/actions`
+- `POST /ai/actions/{action_id}/execute`
+- `POST /ai/actions/{action_id}/rollback`
+- `POST /autonomous-pm/monitor/run`
+- `POST /autonomous-pm/change-requests`
+- `GET /autonomous-pm/workflows`
+- `POST /autonomous-pm/workflows/{run_id}/resume`
+- `GET /local-ai/status`
+
+API đầy đủ có tại `http://localhost:8000/docs` khi AI Service đang chạy.
+
+## Phân quyền
+
+| Role | Quyền truy cập chính |
+|---|---|
+| `admin` | Quản trị hệ thống, AI, dự án và nhật ký |
+| `pm` | Quản lý dự án, Sprint, AI và phê duyệt |
+| `developer` | Xem dự án được phân công, cập nhật Task và chạy công cụ AI |
+| `viewer` | Chỉ xem dashboard, dự án, sprint, báo cáo và dữ liệu |
+
+## Tài khoản demo
+
+Tài khoản được tạo tự động bởi `ai-service/app/seed.py`:
+
+| Username | Password | Role |
+|---|---|---|
+| `admin` | `admin123` | admin |
+| `pm` | `pm123456` | pm |
+| `dev` | `dev123456` | developer |
+| `viewer` | `viewer123456` | viewer |
+
+Các tài khoản demo chỉ phù hợp cho môi trường phát triển.
+
+## Chạy local
+
+### 1. AI Service
+
+Linux/macOS:
+
+```bash
+cd ai-service
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+cp .env.example .env
+python -m uvicorn app.main:app --reload --port 8000
+```
+
+Windows PowerShell:
+
+```powershell
+cd ai-service
+py -3 -m venv .venv
+.\\.venv\\Scripts\\Activate.ps1
+pip install -r requirements.txt
+Copy-Item .env.example .env
+python -m uvicorn app.main:app --reload --port 8000
+```
+
+AI Service mặc định dùng SQLite `dev.db`, tự khởi tạo bảng và seed dữ liệu ở startup. Chế độ Mock mặc định được bật với `AI_USE_MOCK=true`.
+
+### 2. Frontend
+
+```bash
+cd frontend
+npm install
+npm run dev
+```
+
+Mở `http://localhost:5173`.
+
+### 3. Spring Gateway
+
+Chỉ cần khi kiểm thử gateway riêng:
+
+```bash
+cd backend
+mvn spring-boot:run
+```
+
+Gateway chạy tại `http://localhost:8080`. Cấu hình endpoint AI mặc định cần khớp với AI Service đang chạy.
+
+## Chạy bằng Docker Compose
+
+```bash
+docker compose up --build
+```
+
+Sau khi khởi động:
+
+- Frontend: `http://localhost:5173`
+- Spring Gateway: `http://localhost:8080`
+- AI Service: `http://localhost:8000`
+- PostgreSQL: `localhost:5432`
+- Redis: `localhost:6379`
+
+Dừng và xóa container:
+
+```bash
+docker compose down
+```
+
+Để xóa cả dữ liệu PostgreSQL:
+
+```bash
+docker compose down -v
+```
+
+## Cấu hình AI
+
+Mặc định:
+
+```env
+AI_USE_MOCK=true
+AI_FALLBACK_TO_MOCK=true
+DEFAULT_LLM_PROVIDER=ollama-local
+OLLAMA_BASE_URL=http://127.0.0.1:11434
+OPENAI_COMPAT_BASE_URL=http://127.0.0.1:1234/v1
+OPENAI_API_KEY=
+OPENAI_MODEL=gpt-4o-mini
+```
+
+Để dùng OpenAI trực tiếp, cấu hình `AI_USE_MOCK=false` và khóa API trong biến môi trường. Không commit khóa API vào Git.
+
+Mock mode vẫn ghi nhận PromptHistory và AIUsage thông qua luồng AI Service, nên dashboard và nhật ký AI có thể kiểm thử độc lập.
+
+## Kiểm thử
+
+AI Service:
+
+```bash
+cd ai-service
+pytest tests/ -q
+```
+
+Frontend:
+
+```bash
+cd frontend
+npm test
+npm run build
+```
+
+Spring backend:
+
+```bash
+cd backend
+mvn test
+```
+
+## Cấu trúc thư mục
+
+```text
 AI-Driven-Software-Project-Management/
-├── ai-service/              # Python FastAPI Microservice (AI Agents, Database, Seed Data)
+├── ai-service/
 │   ├── app/
-│   │   ├── api/             # API Router Endpoints (auth, projects, sprints, tasks, risks, ai...)
-│   │   ├── core/            # Security, JWT & RBAC dependencies
-│   │   ├── prompts/         # Library prompt templates cho 6 AI Agents
-│   │   ├── services/        # AI logic processing, CRUD & reports
-│   │   ├── models.py        # SQLModel Database Schemas
-│   │   └── seed.py          # Data seeding script (Projects, Sprints, Tasks, Risks)
-├── frontend/                # React 18 + TypeScript Single Page Application (SPA)
-│   ├── src/
-│   │   ├── api/             # Axios API client & endpoints mapping
-│   │   ├── components/      # UI Layout & Navigation components
-│   │   ├── pages/           # Dashboard, Projects, Sprints, Stories, Tasks, Risks, Forecast...
-│   │   ├── store/           # Zustand Auth State Management
-│   │   └── utils/           # RBAC permission helpers
-├── backend/                 # Java 17 + Spring Boot API Gateway Service
-└── README.md                # Tài liệu hướng dẫn hệ thống
+│   │   ├── api/             # REST routers
+│   │   ├── core/            # JWT và RBAC
+│   │   ├── prompts/         # Prompt library
+│   │   ├── services/        # AI, orchestration, RAG, ML và workflow
+│   │   ├── models.py        # SQLModel schemas
+│   │   ├── seed.py          # Dữ liệu demo
+│   │   └── main.py          # FastAPI application
+│   └── tests/
+├── frontend/
+│   └── src/
+│       ├── api/
+│       ├── components/
+│       ├── pages/
+│       ├── store/
+│       └── utils/
+├── desktop/                # Electron shell, preload và Python sidecar
+├── scripts/                # Portable Agent Workflow CLI và launchers
+├── backend/
+│   └── src/main/java/com/aipm/
+├── graphify-out/            # Graphify code map/report được sinh tự động
+├── docker-compose.yml
+└── README.md
 ```
 
----
+## Graphify Code Map
 
-## 📜 8. Giấy phép & Đóng góp (License & Contribution)
+`graphify-out/GRAPH_REPORT.md` là ảnh chụp đồ thị phụ thuộc mã nguồn được tạo tự động, hữu ích để định hướng giữa các module nhưng không thay thế việc đọc code. Báo cáo ngày 2026-12-27 ghi nhận 1.212 nodes, 3.317 edges và 63 communities; các hub nổi bật gồm frontend API client, SQLModel entities, AI Service entry point, orchestration, agent bus, RAG, Electron Desktop và portable workflow.
 
-Dự án được xây dựng phục vụ nghiên cứu và ứng dụng Trí tuệ Nhân tạo trong Quản lý Dự án Phần mềm theo định hướng Agile & DevOps.
+Đồ thị này chưa bao phủ toàn repository: báo cáo chỉ phân tích 120 file và cảnh báo 111/257 file không có extractor được hỗ trợ (phần lớn là `.jar`, `.license`, `.puml`). Một phần quan hệ cũng là suy luận, vì vậy hãy xác minh trong mã nguồn trước khi dựa vào chúng. Sau khi thay đổi code, cập nhật bản đồ bằng `graphify update .`.
 
-© 2026 AI-Driven Software Project Management Team.
+## Lưu ý an toàn
+
+- Không commit `.env`, khóa API hoặc secret
+- Các workflow HITL nên được phê duyệt thủ công trước khi execute
+- Các hành động AI đã execute có thể dùng rollback khi action record hỗ trợ snapshot
+- Redis chưa bắt buộc cho luồng chạy local mặc định
+
+## Đóng góp
+
+Mọi thay đổi nên đi kèm kiểm thử phù hợp và cập nhật tài liệu API/client khi thay đổi contract.
