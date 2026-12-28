@@ -17,6 +17,8 @@ MVP và các luồng nâng cao đã được triển khai trong mã nguồn:
 - Local AI Hub: Ollama, OpenAI-compatible provider, Mock provider, model profile và role pack
 - Giao thức hành động AI: execute và rollback; theo dõi AI Job, PromptHistory và AIUsage
 - Giao diện React với kiểm tra phạm vi truy cập theo vai trò
+- Ứng dụng Electron Desktop chạy FastAPI sidecar và SQLite cục bộ
+- Portable Agent Workflow CLI có thể xuất báo cáo Markdown/JSON và HTML dashboard
 - Docker Compose cho PostgreSQL, Redis, AI Service, Spring Gateway và Frontend
 
 Các hạng mục trong tài liệu khái niệm không có nghĩa là đã được triển khai hoàn toàn. Redis và Spring Gateway hiện có trong Docker Compose/gateway, trong khi luồng dữ liệu nghiệp vụ chính của ứng dụng đang được xử lý bởi AI Service FastAPI.
@@ -29,18 +31,22 @@ flowchart LR
     Frontend -->|Development proxy| AI["FastAPI AI Service :8000"]
     Frontend -->|Docker/Nginx proxy| Gateway["Spring Boot Gateway :8080"]
     Gateway -->|Proxy REST| AI
+    Desktop["Electron Desktop"] --> Frontend
+    Desktop -->|Python sidecar| AI
+    CLI["Portable Agent Workflow CLI"] -->|Dùng chung agent runtime| AI
     AI -->|SQLModel| DB[("SQLite local / PostgreSQL")]
     AI -->|Mock hoặc LLM| Providers["Ollama / OpenAI-compatible / OpenAI"]
     Redis["Redis :6379"]
 ```
 
-Trong môi trường phát triển, Vite proxy `/api` trực tiếp sang AI Service. Trong Docker Compose, Nginx proxy `/api` sang Spring Gateway, sau đó Gateway chuyển tiếp sang AI Service.
+Trong môi trường phát triển web, Vite proxy `/api` trực tiếp sang AI Service. Trong Docker Compose, Nginx proxy `/api` sang Spring Gateway, sau đó Gateway chuyển tiếp sang AI Service. Ứng dụng Electron mở cùng frontend và tự khởi chạy AI Service sidecar trên loopback; CLI portable gọi trực tiếp agent runtime của AI Service, không cần giao diện web.
 
 ## Công nghệ
 
 | Thành phần | Công nghệ chính |
 |---|---|
 | Frontend | React 18, TypeScript, Vite 6, Ant Design, Recharts, Zustand |
+| Desktop | Electron 33, TypeScript, electron-builder |
 | AI Service | Python 3.10+, FastAPI, SQLModel, Pydantic, OpenAI SDK, HTTPX |
 | API Gateway | Java 21, Spring Boot 3.2.4, Spring Data JPA, Maven |
 | Cơ sở dữ liệu | SQLite cho chạy local, PostgreSQL 16 cho Docker |
@@ -65,6 +71,43 @@ Các trang frontend hiện có:
 - Local AI Hub
 - Báo cáo
 - Cài đặt
+
+## Electron Desktop
+
+Ứng dụng desktop dùng lại frontend React và AI Service. Electron khởi chạy FastAPI sidecar trên `127.0.0.1`, tự chọn cổng trống nếu cổng mặc định đang bận, và lưu SQLite trong thư mục dữ liệu riêng của ứng dụng. Sidecar được dừng khi đóng app. Các model Ollama/LM Studio không được đóng gói cùng bộ cài.
+
+Chạy ở chế độ phát triển:
+
+```bash
+cd frontend
+npm install
+
+cd ../desktop
+npm install
+npm run dev
+```
+
+Đóng gói bộ cài Windows:
+
+```bash
+cd desktop
+npm run dist:win
+```
+
+Trong Local AI Hub, có thể cấu hình Ollama hoặc OpenAI-compatible provider. Mock/fallback được bật mặc định để ứng dụng vẫn chạy khi chưa có model local.
+
+## Portable Agent Workflow CLI
+
+Script CLI tái sử dụng agent runtime và orchestration của AI Service để chạy workflow đa Agent ngoài giao diện web, gồm phân tích User Story, ước lượng Story Point, phân rã Task, rà soát rủi ro và deliberation. Có thể chạy tương tác hoặc xuất báo cáo Markdown/JSON và HTML:
+
+```bash
+# Sau khi cài dependencies Python của ai-service
+python scripts/portable_agent_workflow.py --interactive
+python scripts/portable_agent_workflow.py --project-id 1 --story "Tích hợp cổng thanh toán"
+python scripts/portable_agent_workflow.py --export workflow-report.md --html workflow-dashboard.html
+```
+
+Có thể dùng launcher tương tác `scripts/run_workflow.sh` (Linux/macOS) hoặc `scripts/run_workflow.bat` (Windows). Mặc định các action cần phê duyệt không tự động được thực thi; chỉ bật `--auto-execute` khi chủ động muốn áp dụng action vào database.
 
 ## AI Agents và API
 
@@ -255,11 +298,20 @@ AI-Driven-Software-Project-Management/
 │       ├── pages/
 │       ├── store/
 │       └── utils/
+├── desktop/                # Electron shell, preload và Python sidecar
+├── scripts/                # Portable Agent Workflow CLI và launchers
 ├── backend/
 │   └── src/main/java/com/aipm/
+├── graphify-out/            # Graphify code map/report được sinh tự động
 ├── docker-compose.yml
 └── README.md
 ```
+
+## Graphify Code Map
+
+`graphify-out/GRAPH_REPORT.md` là ảnh chụp đồ thị phụ thuộc mã nguồn được tạo tự động, hữu ích để định hướng giữa các module nhưng không thay thế việc đọc code. Báo cáo ngày 2026-12-27 ghi nhận 1.212 nodes, 3.317 edges và 63 communities; các hub nổi bật gồm frontend API client, SQLModel entities, AI Service entry point, orchestration, agent bus, RAG, Electron Desktop và portable workflow.
+
+Đồ thị này chưa bao phủ toàn repository: báo cáo chỉ phân tích 120 file và cảnh báo 111/257 file không có extractor được hỗ trợ (phần lớn là `.jar`, `.license`, `.puml`). Một phần quan hệ cũng là suy luận, vì vậy hãy xác minh trong mã nguồn trước khi dựa vào chúng. Sau khi thay đổi code, cập nhật bản đồ bằng `graphify update .`.
 
 ## Lưu ý an toàn
 
